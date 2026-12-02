@@ -1,67 +1,96 @@
-"""Count the sources a research run consulted, from its thread files.
+#!/usr/bin/env python3
+"""Count the sources a research run consulted, from its source pack files.
 
-Each thread file carries a source table whose rows have a URL and a read-status label. The
-report front matter and the provenance sidecar need three different numbers from that table
-(rows, distinct URLs, rows marked read) and a single "sources consulted" figure hides which
-one it is. Print all of them.
+Each pack carries a markdown source table whose rows have a URL (bare URL,
+angle-bracket URL, or markdown link [title](url)) and a read-status label.
+Prints rows, distinct URLs, read-status split, and distinct origin clusters
+(when Origin Cluster IDs such as O1, O2 appear in the table).
 
 Usage:
     python3 count_sources.py research/T*.md
     python3 count_sources.py --json research/T*.md
-    python3 count_sources.py research/T1-*.md research/T2-*.md   # per-file breakdown
 
-Exit: 0 on success, 2 on usage error. This is a measurement, not a gate: an unreachable
-source is counted, not failed, because the read-status split is what reports it.
+Exit: 0 on success, 2 on usage error. This is a measurement, not a gate.
 """
 import glob
 import json
 import re
 import sys
 
-URL = re.compile(r"^https?://", re.I)
+MD_LINK = re.compile(r"\[[^\]]*\]\((https?://[^\s)]+)\)", re.I)
+BARE_URL = re.compile(r"<?(https?://[^\s>|`'\"]+(?<!\)))>?", re.I)
 SEP = re.compile(r"^[:\-\s]+$")
-HEADER = re.compile(r"^read[\s\-_]*status\b", re.I)
+HEADER = re.compile(r"^(?:read[\s\-_]*status|status de leitura)\b", re.I)
+CLUSTER = re.compile(r"^O\d+$")
+TRAIL = ".,;:)]"
+
+
+def extract_url(cell):
+    """Extract a URL from a bare URL, <url>, or markdown link cell."""
+    m = MD_LINK.search(cell)
+    if m:
+        return m.group(1).rstrip(TRAIL)
+    m = BARE_URL.search(cell)
+    if m:
+        return m.group(1).rstrip(TRAIL)
+    return ""
 
 
 def classify(cell):
-    """Map a read-status cell to read, verified_unread, discovery or unknown."""
-    s = cell.strip().lower()
+    """Map a read-status cell to read, verified_unread, discovery, or unknown."""
+    s = cell.strip().strip("()[]*_`").strip().lower()
     if not s:
         return "unknown"
-    if "verified" in s and "not read" in s:
+    if ("verified" in s and "not read" in s) or ("verificad" in s and "n\u00e3o lid" in s) or ("verificad" in s and "nao lid" in s):
         return "verified_unread"
-    if s.startswith("discovery"):
+    if s.startswith(("discovery", "descoberta", "somente descoberta")):
         return "discovery"
-    if s.startswith("read") or s.startswith("lido"):
+    if s.startswith(("read", "lido", "lida")):
         return "read"
     return "unknown"
 
 
 def rows_in(path):
-    """Yield (url, status) for every source-table row in one file."""
+    """Yield (url, status, cluster) for every source-table row in one file."""
+    in_fence = False
     for line in open(path, encoding="utf-8", errors="replace"):
-        if not line.lstrip().startswith("|"):
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence or not line.lstrip().startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 4:
+        if len(cells) < 3:
             continue
         if all(SEP.match(c) or not c for c in cells):
             continue
-        url = next((c for c in cells if URL.match(c)), "")
-        status = next((c for c in cells if classify(c) != "unknown"), "")
-        if not url and HEADER.match(status):
-            continue  # header row: a read-status label with no URL
-        if not url and not status:
-            continue  # prose row
-        yield url, classify(status)
+        url = ""
+        for c in cells:
+            u = extract_url(c)
+            if u:
+                url = u
+                break
+        status_cell = next((c for c in cells if classify(c) != "unknown"), "")
+        if not url and HEADER.match(status_cell.strip("()[]*_` ")):
+            continue
+        if not url and not status_cell:
+            continue
+        cluster = next((c for c in cells if CLUSTER.match(c)), "")
+        yield url, classify(status_cell), cluster
 
 
 def norm(url):
-    u = re.sub(r"^https?://(www\.)?", "", url.strip().lower()).rstrip("/")
+    u = url.strip()
+    if "#" in u:
+        u = u.split("#", 1)[0]
+    u = re.sub(r"^https?://(www\.)?", "", u.lower()).rstrip("/")
     return u
 
 
 def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__)
+        return 0
     args = [a for a in argv[1:] if not a.startswith("--")]
     as_json = "--json" in argv
     if not args:
@@ -72,28 +101,40 @@ def main(argv):
         hits = sorted(glob.glob(a))
         paths.extend(hits or [a])
 
-    per_file, all_urls, totals = {}, set(), {"read": 0, "verified_unread": 0, "discovery": 0, "unknown": 0}
+    per_file = {}
+    all_urls = set()
+    all_clusters = set()
+    totals = {"read": 0, "verified_unread": 0, "discovery": 0, "unknown": 0}
     rows = no_url_total = 0
+
     for p in paths:
         try:
-            pairs = list(rows_in(p))
+            triples = list(rows_in(p))
         except OSError as exc:
             print(f"cannot read {p}: {exc}", file=sys.stderr)
             return 2
-        rows += len(pairs)
-        no_url_total += sum(1 for u, _ in pairs if not u)
-        urls = {norm(u) for u, _ in pairs if u}
+        rows += len(triples)
+        no_url_total += sum(1 for u, _, _ in triples if not u)
+        urls = {norm(u) for u, _, _ in triples if u}
+        clusters = {cl for _, _, cl in triples if cl}
         all_urls |= urls
+        all_clusters |= clusters
         counts = {"read": 0, "verified_unread": 0, "discovery": 0, "unknown": 0}
-        for _, st in pairs:
+        for _, st, _ in triples:
             counts[st] += 1
             totals[st] += 1
-        per_file[p] = {"rows": len(pairs), "distinct_urls": len(urls), **counts}
+        per_file[p] = {
+            "rows": len(triples),
+            "distinct_urls": len(urls),
+            "origin_clusters": len(clusters),
+            **counts,
+        }
 
     result = {
         "files": len(paths),
         "rows": rows,
         "distinct_urls": len(all_urls),
+        "distinct_origin_clusters": len(all_clusters),
         "rows_without_url": no_url_total,
         **totals,
         "per_file": per_file,
@@ -106,12 +147,17 @@ def main(argv):
     width = max((len(p) for p in per_file), default=10)
     print(f"{'file':<{width}}  rows  urls  read  unread  disc")
     for p, v in per_file.items():
-        print(f"{p:<{width}}  {v['rows']:>4}  {v['distinct_urls']:>4}  {v['read']:>4}  "
-              f"{v['verified_unread']:>6}  {v['discovery']:>4}")
+        print(
+            f"{p:<{width}}  {v['rows']:>4}  {v['distinct_urls']:>4}  {v['read']:>4}  "
+            f"{v['verified_unread']:>6}  {v['discovery']:>4}"
+        )
     print()
-    print(f"TOTAL rows {rows} | distinct URLs {len(all_urls)} | read {totals['read']} | "
-          f"verified unread {totals['verified_unread']} | discovery only {totals['discovery']} | "
-          f"unlabelled {totals['unknown']}")
+    cluster_note = f" | origin clusters {len(all_clusters)}" if all_clusters else ""
+    print(
+        f"TOTAL rows {rows} | distinct URLs {len(all_urls)}{cluster_note} | "
+        f"read {totals['read']} | verified unread {totals['verified_unread']} | "
+        f"discovery only {totals['discovery']} | unlabelled {totals['unknown']}"
+    )
     print("Quote the unit with the number: rows, distinct URLs and rows marked read are three")
     print("different counts about the same run.")
     return 0

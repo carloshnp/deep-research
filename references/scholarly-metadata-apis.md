@@ -42,13 +42,10 @@ Frequently holds the abstract where OpenAlex does not, plus `openAccessPdf` with
 Its **search** endpoint 429s within a couple of calls; the single-DOI endpoint tolerates sustained
 use. Search the other providers, then resolve the DOI here.
 
-**colab.ws**: `https://colab.ws/articles/<urlencoded DOI>`. The recovery of last resort for
-closed-access Elsevier: renders the abstract plus journal metrics (SJR, CiteScore, impact factor)
-and the reference list. It is a SPA, so read it with the headless browser, not curl:
-
-```bash
-obscura fetch "https://colab.ws/articles/10.1016%2Fj.matchemphys.2024.130269" --dump text
-```
+**colab.ws**: `https://colab.ws/articles/<urlencoded DOI>`. Recovery option for closed-access
+publisher pages: renders the abstract plus journal metrics (SJR, CiteScore, impact factor) and the
+reference list. It is a client-rendered SPA, so read it with a headless browser or JS-capable fetch
+tool rather than plain curl.
 
 **Unpaywall**: `https://api.unpaywall.org/v2/<DOI>?email=<addr>`. Returns `is_oa`,
 `oa_status`, `best_oa_location`. Distinguishes "paywalled with nothing public" from "a repository
@@ -62,11 +59,14 @@ email parameter is mandatory.
   transformer-based OPV modelling returns energy-review papers with thousands of citations.
 - Add `filter=from_publication_date:YYYY-MM-DD` to drop stale surveys, and
   `sort=cited_by_count:desc` to surface the canonical work first.
-- arXiv: read `https://arxiv.org/abs/<id>` pages or the search UI
-  (`https://arxiv.org/search/?searchtype=all&query=<terms>`) through the browser. The export API at
-  `http://export.arxiv.org/api/query` answers HTTP 406 to browser-ish user agents and its HTTP
-  endpoint 301-redirects, so a plain curl loop returns nothing and looks like an empty result set
-  rather than a rejected request.
+- arXiv: the export API answers over https once redirects are followed:
+  `curl -sS -L -m 25 "https://export.arxiv.org/api/query?search_query=abs:%22post-training%22&start=0&max_results=20&sortBy=submittedDate&sortOrder=descending" -o arx.xml`,
+  then grep `<title>` and `<published>` for titles and submission dates. The plain `http://` endpoint
+  301-redirects and a browser-ish user agent draws HTTP 406, so a curl without `-L` saves a redirect
+  body and a curl with a spoofed UA returns nothing: both look like an empty result set rather than a
+  rejected request. Quote multi-word terms and write spaces as `+`. `https://arxiv.org/abs/<id>` and
+  the search UI (`https://arxiv.org/search/?searchtype=all&query=<terms>`) are the browser route when
+  the body text is needed.
 
 Give every request a `-m` timeout and an `-A` user agent. These APIs are keyless but rate-limit by
 IP, and a silent empty body is the usual failure shape.

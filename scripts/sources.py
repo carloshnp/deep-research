@@ -47,7 +47,7 @@ SCHEMA_VERSION = 1
 # reference-style labels are excluded by requiring digits only and no
 # following "(" or ":".
 _CITE_RE = re.compile(r"\[(\d{1,4})\](?![(:])")
-_SOURCES_HEADER_RE = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\*\*)?sources:?(?:\*\*)?\s*$", re.IGNORECASE)
+_SOURCES_HEADER_RE = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:sources|fontes):?(?:\*\*)?\s*$", re.IGNORECASE)
 _SOURCE_LINE_RE = re.compile(r"^\s*\[(\d{1,4})\]\s*[-–:]?\s*(\S+)")
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>)\]}]+")
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
@@ -203,7 +203,7 @@ def add_sources(
 def urls_from_json(payload: Any) -> list[tuple[str, str]]:
     """Walk arbitrary JSON tool output collecting (url, title) pairs.
 
-    Handles web_search (``data.web[]``), web_extract (``results[]``) and any
+    Handles search outputs (``data.web[]``), extraction outputs (``results[]``) and any
     other nesting, in document order, deduped.
     """
     found: list[tuple[str, str]] = []
@@ -239,7 +239,7 @@ def _normalize_ws(text: str) -> str:
 
 
 # Markdown artifacts that retrieval tools inject into otherwise-identical prose.
-# ``web_extract`` returns markdown, so the most citation-worthy sentences are
+# Extraction tools often return markdown, so the most citation-worthy sentences are
 # exactly the ones carrying inline links and emphasis around terms:
 #   "including _[ERAP1](https://…/erap1/)_, _[IL1A](…)_, have also been…"
 # reads identically to the page a human sees.  Matching has to see through that

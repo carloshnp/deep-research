@@ -1,12 +1,6 @@
-# Fact-checking mode
+# Fact-Checking Mode (Evidence-Backed Citations)
 
-Copied section. Provenance: README.md.
-
-## Fact-Checking Mode
-
-For work where the reader must be able to check the chain (medical, legal,
-financial, safety, disputed claims, or when the user asks for fact-checking)
-upgrade from citations to evidence:
+For high-stakes work where every reader must be able to audit the exact evidence chain (medical, legal, financial, safety, disputed claims, or when the user asks for fact-checking), upgrade from standard citations to verbatim evidence citations via `scripts/sources.py`:
 
 ① **Attach a verbatim quote per source.** After extracting a page, save its
 text to a file and attach the sentence(s) that carry each claim:

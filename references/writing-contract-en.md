@@ -10,7 +10,7 @@ The rules target four failures: a reader who holds too much or too little for a 
 
 The reader is one colleague with one doubt. They know the field's vocabulary and its basic methods, and they have not read the sources. Write for that person, not for an audience.
 
-The misremembered part matters more than what the reader already knows. Three misreadings are common. A correct fact is taken as an explanation when no link connects it to the claim before it. An event listed before another is taken as its cause. A qualifier dropped in a summary is taken as never having existed. A correct sentence does not remove a wrong model unless it is set against that model. Every section therefore names the misconception it displaces (see Limit below).
+The misremembered part matters more than what the reader already knows. Three misreadings are common. A correct fact is taken as an explanation when no link connects it to the claim before it. An event listed before another is taken as its cause. A qualifier dropped in a summary is taken as never having existed. A correct sentence does not remove a wrong model unless it is set against that model. Every analytical section therefore names the misconception, exception, or counter-evidence it confronts (see Worked Case and Rebuttal below).
 
 ## Placement
 
@@ -37,38 +37,15 @@ Worked chain (illustrative, not sourced): a cache holds recently used data close
 
 Write the chain as continuous prose, one link per sentence, with the subject named. Words such as "Mechanism", "Cause", "Effect" and "Consequence" stay out of the text; they belong to the writer's review checklist.
 
-## The twelve-field plan
+## The Analytic Section Card
 
-Before a writer drafts a section, the plan states twelve fields for it. A field with nothing to say states that and why, for example "qualitative: the trace shows the shape of the curve and gives no value".
+Before drafting a section in `Standard` or `Deep`, populate its 10-field Analytic Section Card (`question`, `claim`, `warrant`, `evidence`, `rebuttal`, `confidence`, `worked_case`, `boundary`, `budget`, `file`) from `research/synthesis-matrix.md` and pass `scripts/check_plan.py`. Full field definitions, worked example, and gate rules: `references/methodology/analytic-card.md`.
 
-- question: the one question the section answers, as one sentence. If it needs two, it is two sections.
-- reader: what the reader is assumed to know, and what they are likely to misremember. The second half matters more.
-- entry: what the reader must already hold for the section to work, naming the earlier section that supplied it.
-- point: the one sentence the reader should keep. Two points mean two sections.
-- chain: the mechanism, link by link, each link with its cause.
-- principle: the rule or principle each step instantiates, named.
-- instance: the worked example with numbers and units and its named source, or a statement that the section is qualitative and why.
-- limit: the exception or wrong model the section displaces. "None" is allowed only with a reason.
-- budget: words for the section, a number between 250 and 800.
-- boundary: what the section excludes and where that material lives.
-- source: the research file and the page, slide or line range the claims come from.
-- file: the output path for the section.
+## Worked Case and Rebuttal
 
-Rules for filling the plan:
+A worked case instantiates the claim with concrete dated inputs, numbers, units, and a named source. Illustrative example (not sourced): a loop reads a 4 MB array on a machine with a 2 MB cache. Every pass misses, so each access takes the main-memory time. Shrink the array to 1 MB and the loop fits the cache after its first pass.
 
-- Write the question first. If it cannot be one question, split the section.
-- Write reader before point, because the point depends on what the reader already holds.
-- Write chain before point. A point that cannot be chained is a fact, not a section.
-- Set the budget from the chain length. Four links with numbers run 350 to 500 words; one definition and one figure run 250 to 300 words.
-- Set the report's word target as the sum of the section budgets, never as a round number chosen first.
-- Mark the boundary in the plan, not in a later cleanup pass.
-- Copy numbers from the source range with their units, and name the source.
-
-## Instance and limit
-
-An instance is a worked example with numbers, units and a named source. Illustrative example (not sourced): a loop reads a 4 MB array on a machine with a 2 MB cache. Every pass misses, so each access takes the main-memory time. Shrink the array to 1 MB and the loop fits the cache after its first pass.
-
-A limit names the wrong model the passage displaces. For the same example: the wrong model is that a faster processor always runs the same loop faster. Once the data misses the cache, a faster clock only waits longer on the same memory. A section with no limit says "none" and gives the reason.
+A rebuttal names the strongest counter-evidence, exception, or wrong model the section confronts. For the same example: the wrong model is that a faster processor always runs the same loop faster. Once the data misses the cache, a faster clock only waits longer on the same memory. Purely descriptive sections may write `none: <reason>`, but the overall plan must contain at least one substantive rebuttal.
 
 ## Numbers and units
 
@@ -120,11 +97,11 @@ What can be checked, and by what:
 
 ## Report-level rules
 
-- One level-1 title at the top, and a status line near the top that names the checks that did not run.
-- No internal section IDs in reader-facing text, such as codes taken from the plan.
-- No process words in reader-facing text: names of planning steps, review passes, worker rounds or numbered waves.
-- No paragraph over 180 words.
+- One level-1 title at the top, and a plain-prose verification status sentence within the first 1,200 characters stating what checks ran and any checks that did not run.
+- No internal section IDs in reader-facing text, such as plan codes (`S2.1`).
+- No orchestration process words in reader-facing text (`BRIEFING`, `Lead check`, `wave N`, `researcher/verifier subagent`).
+- No paragraph over 180 words, and zero em or en dashes in prose.
 - A sentence over 40 words is a warning; split it at its connective.
-- No line begins with a label such as Confidence, Basis, Verdict, Decision or Status followed by a colon.
+- No line outside code blocks begins with a bare form label (`Confidence:`, `Basis:`, `Verdict:`, `Decision:`, `Status:`). Express confidence and uncertainty naturally in prose with their CERQual rationale.
 
-The two gate scripts are scripts/check_plan.py, the plan gate run before writers start, and scripts/check_report_style.py, the report gate run on the assembled report.
+The two gate scripts are `scripts/check_plan.py` (run before drafting) and `scripts/check_report_style.py` (run after cleanup and before rendering the Sources block).

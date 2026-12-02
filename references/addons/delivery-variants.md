@@ -1,6 +1,6 @@
 # Delivery variants
 
-Deliveries that come after the main report, plus the case where the run also ships a built artifact. Read the section that matches the request; the main Step 5 in SKILL.md covers the normal delivery.
+Deliveries that come after the main report, plus the case where the run also ships a built artifact. Read the section that matches the request; Phase 4 in `rules/verification-and-delivery.md` covers standard delivery.
 
 ## Shipping a built artifact alongside the report
 

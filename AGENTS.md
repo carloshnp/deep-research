@@ -1,23 +1,19 @@
-# Agent instructions
+# Agent Instructions
 
-This repo holds the deep-research skill. Read README.md first for requirements, and SKILL.md for the procedure.
+This directory holds the `deep-research` v1.0.0 skill (harness-agnostic, SALSA + MLR methodology). Read `SKILL.md` as the router and load only the active phase file from `rules/`.
 
-## Mode rule
+## Architecture
 
-Deep research runs as waves of tasks. Every agent uses subagent mode by default: send each child one brief on disk and one output path, then check each output file yourself. The full procedure is in references/deep-mode.md.
+- `SKILL.md`: compact router (keep under ~160 lines and ~1,500 words).
+- `rules/`: phase-loaded operative contracts (`protocol-and-search.md`, `appraisal-and-synthesis.md`, `writing-and-citations.md`, `verification-and-delivery.md`).
+- `references/methodology/`: academic evidence base (`research-evidence.md`), 5-phase SALSA pipeline (`pipeline.md`), 10-field Analytic Section Card (`analytic-card.md`), and WoE/ACH/CERQual rubrics (`appraisal-and-ach.md`).
+- `references/`: harness-agnostic execution, retrieval, writing, citation, assembly, and gate guides; optional add-ons live in `references/addons/`.
+- `templates/`: starter files for protocols, synthesis matrices, Analytic Section Cards, Scout briefs, and Deep briefings.
+- `scripts/`: stdlib-only Python gates and tools, verified by `scripts/test_gates.py`.
 
-Queued-task mode is allowed only when the harness passes the one-task probe in references/deep-mode.md.
+## Rules for Edits
 
-Hermes: board mode (kanban tasks) is the Hermes-only mode. Its file is references/hermes-board-mode.md (HERMES ONLY). Other agents do not follow that file.
-
-## Scripts
-
-- scripts/sources.py: the citation ledger (run it with --help).
-- scripts/count_sources.py: counts the sources in thread files, with rows, distinct URLs and read status.
-- scripts/post_write_cleanup.py: removes dashes and fixes scientific notation in a finished report. Rules: references/post-write-cleanup.md.
-
-## Rules for edits
-
-- Keep em dashes and en dashes out of new text and out of the reports the scripts write.
-- Put runtime-specific instructions in their own file, and name that file in the mode rule.
-- Run the checks listed in README.md before you finish a change.
+- Keep the core skill harness-agnostic: speak in abstract capabilities (web search, page/PDF fetch, scholarly APIs, parallel workers) rather than vendor-specific runtime tools.
+- Keep em dashes and en dashes out of all markdown files and generated reports (the sole permitted en dash in code is inside the regex in `scripts/sources.py`).
+- Never append one-session post-mortems to `SKILL.md`; refine the owning rule in `rules/` or `references/` in place.
+- Run `python3 scripts/test_gates.py` before finishing any edit to scripts, templates, or referenced paths.

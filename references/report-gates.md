@@ -1,29 +1,37 @@
-# Report and plan gates: design and calibration
+# Report and Plan Gates: Design and Calibration
 
-Use this when adding or changing a deterministic check on a finished report or on section plans. The two gates are `scripts/check_report_style.py` (report, run after cleanup and before the Sources block) and `scripts/check_plan.py` (plan, run before any writer starts).
+Reference for maintaining the deterministic gates in `scripts/`: `check_plan.py` (Phase 3 plan gate, run before drafting), `check_report_style.py` (Phase 4 report gate, run after cleanup and before the Sources block), `count_sources.py`, `build_ledger_from_packs.py`, `sources.py`, and `post_write_cleanup.py`.
 
-## Derive every pattern from the skill's own wording
+## Design Principles
 
-Before writing a pattern for a required element (the status line, the title, a plan field), search SKILL.md for the sentence that requires it and match the words that sentence uses. The first status-line pattern required the labels `Checks run:` and `Not run:`, which the skill never asked for; it would have rejected a valid status sentence such as "Not run: live search." Match the contract's terms, not a format invented while writing the gate.
+1. **Derive every pattern from the skill's own contract.** Match what `rules/` and `references/methodology/analytic-card.md` actually require rather than inventing extra syntax in script code.
+2. **Write defective and passing fixtures in `scripts/test_gates.py`.** Whenever a gate changes, add regression tests covering both false negatives (missed defects) and false positives (valid domain prose wrongly blocked), and run `python3 scripts/test_gates.py`.
+3. **Never confuse domain vocabulary with process leakage.** A report researching AI subagents legitimately uses the word "subagent". Flag only clear orchestration leakage (`BRIEFING`, `Lead check`, `wave N`, `onda N`, `researcher/verifier/reviewer/writer subagent`, `subagent batch/wave/brief`).
+4. **Skip fenced code blocks everywhere.** Style, dash, label, and word-count checks must operate strictly outside `` ``` `` and `~~~` code fences.
 
-## Write the defective fixtures first, then the gate
+## Plan Gate (`scripts/check_plan.py`)
 
-Write one fixture per hard defect and per warning, plus a control that must pass. Run the suite and confirm each defect fails for the stated reason before writing the gate. Then run the gate on a copy of the most recent real report, read-only. A hit on real output is a finding about the report only after the flagged line is read in context; check each hit before editing either the report or the gate.
+Validates the 10-field Analytic Section Card (`question`, `claim`, `warrant`, `evidence`, `rebuttal`, `confidence`, `worked_case`, `boundary`, `budget`, `file`):
 
-## Ban pasted labels, keep the sentence
+- **Hard failures (exit 1):**
+  - Unedited template (`templates/template-analytic-card.md`) or zero `### <id>` cards found.
+  - Missing, empty, placeholder (`TBD`, `TODO`, `N/A`, `...`, `<...>`), or unknown fields (explicitly flags retired pedagogical fields `reader`, `entry`, `principle`, `instance`).
+  - `budget` outside tier bounds (`150` to `900` for `--tier standard`; `250` to `1200` for `--tier deep`).
+  - `confidence` not starting with a calibrated level (`high`, `moderate`, `low` / `alta`, `moderada`, `baixa`) followed by a rationale.
+  - Zero substantive `rebuttal` cards across the checked plan (all cards set to `none`).
+  - Zero substantive `worked_case` cards when `--mode comparative` or `--require-worked-case` is set.
 
-A line that starts with `Confidence:`, `Basis:`, `Verdict:`, `Decision:` or `Status:` reads as a form field, and the reader takes it as the report's own voice. Drop the label and keep the sentence. The gate flags the label, not the claim.
+## Report Style Gate (`scripts/check_report_style.py`)
 
-## Thresholds and why each one is hard or a warning
+Runs after `post_write_cleanup.py` and before `sources.py render`:
 
-- Hard (exit 1): a paragraph over 180 words, an internal section ID (`S<d>.<d>`), a process word (BRIEFING, Lead check, subagent, `wave N`), a pasted label line, a second level-1 title, and no status line in the first 1200 characters naming a check that did not run.
-- Warning (exit 0): a sentence over 40 words, and list density above 25 bullets per 1000 words once there are at least 12 bullets. Long sentences are often correct in a technical report, so the writer decides; a warning keeps the count visible without blocking delivery.
-- The 250 to 800 budget range in `check_plan.py` came from the study-guide gate. Confirm it against `references/depth-tiers.md` before relying on it for a Deep run.
-
-## Test the plan gate against the blank template
-
-Run `check_plan.py` on `templates/template-plano-secao.md` before anything else. It must fail with the unedited-template message. A placeholder check that passes the blank template is not catching the template's own shape.
-
-## Vocabulary in gate code and messages
-
-The gate scripts take their wording from the skill's own sentences, so a pattern changes only when that sentence does.
+- **Hard failures (exit 1):**
+  - Zero or more than one level-1 heading (`# `).
+  - Missing verification status sentence within the first 1,200 characters (supports both English and Portuguese, and accepts either "all checks ran" declarations or explicit naming of skipped/blocked checks).
+  - Internal plan/section IDs (`S2.1`, `S5.5`) or orchestration process words in prose.
+  - Pasted form-label lines (`Confidence:`, `Basis:`, `Verdict:`, `Decision:`, `Status:` in EN; `Confiança:`, `Base:`, `Veredito:`, `Decisão:`, `Status:` in PT) outside code fences.
+  - Any single prose paragraph exceeding 180 words.
+  - Any em dash (`\u2014`) or en dash (`\u2013`) in prose outside code fences and outside the `## Sources` block.
+- **Warnings (exit 0):**
+  - Any sentence over 40 words (Unicode-aware splitter ignoring common abbreviations like `et al.`, `Fig.`, `e.g.`, `i.e.`).
+  - Bullet density above 25 bullets per 1,000 prose words once there are at least 12 bullets.

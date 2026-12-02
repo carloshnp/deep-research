@@ -1,41 +1,36 @@
-# Assembling a section-per-file report
+# Assembling a Section-per-File Report
 
-Deep runs write one file per subsection, then the lead assembles the report. The assembly is mechanical, so the failure modes are mechanical too: a regex that helps the body breaks a block it should not touch, and a cleanup pass ordered after the citation render turns every source line into a mismatch.
+In `Deep` runs, writers draft one file per subsection under `outputs/sections/subsections/`, and the lead assembles the final report mechanically. Keep subsection files as the single source of truth so fixes rebuild cleanly.
 
-## Order of operations
+## Order of Operations (Fixed)
 
-1. Write the subsection files.
-2. Assemble the body, sections in plan order, headings by contract below.
-3. Run `scripts/post_write_cleanup.py` on the assembled body.
-3a. Run `scripts/check_report_style.py` on the cleaned body and fix every hard error before the next step. It runs before the Sources block exists, so URLs and ledger titles cannot trip it.
-4. Register the body's URLs in the ledger and render the Sources block, last.
-5. Convert currency signs to `&#36;`, set the real counts in the status line, then `verify`.
+1. Verify every subsection file against its Analytic Section Card (`references/subagent-orchestration.md`).
+2. Assemble the report body in plan order, applying the heading contract below.
+3. Run `python3 scripts/post_write_cleanup.py outputs/<slug>.md [--lang pt|en]` to strip dashes and normalize math notation.
+4. Run `python3 scripts/check_report_style.py outputs/<slug>.md [--lang pt|en]` and resolve every hard error in the owning subsection file (then rebuild).
+5. Ensure currency dollar signs are written as `&#36;` (or avoid bare `$` outside math) and confirm final counts in the opening verification sentence.
+6. Place `## Suggested PDFs/articles for a possible second research pass` immediately **above** the Sources block so re-rendering Sources stays idempotent.
+7. Register/verify all sources in the ledger and render the `## Sources` block last:
+   `python3 scripts/sources.py render --cited-in outputs/<slug>.md --replace-in outputs/<slug>.md`
+8. Run `python3 scripts/sources.py verify outputs/<slug>.md [--evidence --min-coverage 0.5]`.
 
-Evidence that the order is not optional: the ledger render separates a URL from its title with an em dash, and the verifier compares that block byte for byte. Clean the dashes after the render and the separator becomes a comma, so every one of 150 lines reports "block URL does not match the ledger". Clean before the render and the block stays internally consistent.
+Running cleanup before `sources.py render` ensures URLs, titles, and rendered citation lines are never modified by prose cleanup. Always provide a title for every registered ledger source so rendered lines stay clean and readable.
 
-A URL whose title is empty renders as `url` plus the separator, and cleanup leaves a trailing comma with nothing behind it, which trips the same comparison. Give every ledger entry a title, or post-process lines that end in a comma.
+## Heading Contract
 
-## Heading contract
-
+- Document title: one `# <title>` at the top.
 - Sections: `## <n>. <title>`.
 - Subsections: `### <n>.<k> <title>`.
-- Anything inside a subsection body: `####`.
+- Internal headings inside a subsection body: `####` or deeper.
 
-Demote internal headings in the assembler, not by hand, and skip fenced code blocks while doing it.
+Let the assembler emit the canonical `### <n>.<k> <title>` line from the frozen plan and demote any `###` headings inside a subsection body to `####`, **strictly skipping fenced code blocks** (`` ``` `` or `~~~`). Key demotion on heading level and fence state, never on a prefix pattern like `^### (?!S\d)`.
 
-## The demote guard
+## Mechanical Guards for Text Passes
 
-A demote rule keyed on the section identifier (`^### (?!S\d)`) fails on the assembled file, because assembled subsection headings read `### 1.1`, not `### S1.1`. Key on the level and the fence state only (`^#{3,6} ` outside a fence), and let the assembler write the `###` line from the plan's title. Getting this wrong demotes every subsection one level and the table of contents collapses.
+- **Always track fence state** in any script or regex pass over markdown; otherwise `#` comments inside code blocks become headings and diagram labels like `A[Text]` inside Mermaid blocks get corrupted.
+- **Edit subsection files, never only the assembled report:** a patch applied only to `outputs/<slug>.md` disappears on the next rebuild. After rebuilding, re-run the full release gate sequence (steps 3 to 8).
+- **Keep `## Sources` last:** `sources.py render --replace-in` replaces everything from the last `## Sources` (or `## Fontes`) header to end of file.
 
-## Bracket to italics conversion
+## Inline Markdown Links vs. Numeric `[n]` Citations
 
-Bracketed glossary terms (`[safrinha]`) become `*safrinha*`, but a naive pass also eats Mermaid node labels (`A[Text]` becomes `A*Text*`) and the diagrams stop parsing. Two guards, both needed:
-
-- Skip lines between ``` fences entirely.
-- Do not match when a `(` follows the closing bracket, which is what separates a link from a term.
-
-A label that itself contains brackets (`A[Text [x]]`) survives neither guard; fix those blocks by hand.
-
-## Citation style and `verify`
-
-The report may cite with inline markdown links instead of `[n]` ids. That works, but `verify` then reports every registered source as "uncited inline" and `--strict` fails on them. Choose the style in the briefing so the drift is a decision rather than mixed authorship, run `verify` without `--strict`, and say in the provenance which style applied. Inline links keep URL and claim adjacent, so prefer them for long reports built by writers; the ledger still owns the block.
+Numeric `[n]` citations mapped through `scripts/sources.py` are the default because `sources.py verify` checks every inline reference and optional verbatim quote automatically. If a run chooses canonical inline markdown links (`[label](url)`) in `BRIEFING.md`, state that convention in `outputs/<slug>.provenance.md`, still register every source in the ledger to render `## Sources`, and run `sources.py verify` without `--strict`.
