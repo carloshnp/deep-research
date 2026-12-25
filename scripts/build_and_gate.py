@@ -445,8 +445,11 @@ def main(argv: list[str] | None = None) -> int:
     sha = hashlib.sha256(report_path.read_bytes()).hexdigest()
     nbytes = report_path.stat().st_size
     prose_body, _ = S._split_draft(report_path.read_text(encoding="utf-8"))
-    actual_body_words = len(prose_body.split())
-    prose_quotes_count = len(re.findall(r'["\u201c][^"\u201d]{25,280}["\u201d]\s*\[\d+\]', prose_body))
+    prose_no_fence = re.sub(r"```.*?```", "", prose_body, flags=re.S)
+    actual_body_words = len(prose_no_fence.split())
+    prose_quotes_count = len(
+        re.findall(r'["\u201c][^"\u201d\n]{15,280}["\u201d][*_)\u00bb.,;:\s]{0,6}\[\d+\]', prose_no_fence)
+    )
     planned_words = 0
     for pp in plan_paths:
         if pp.is_file():

@@ -67,7 +67,7 @@ PROCESS = [
     (re.compile(r"research/attached/\S+"), "internal research/attached/ file path leak in prose"),
     (re.compile(r"\bcluster\s+`?O\d+`?\b", re.I), "internal Origin Cluster code (cluster O#) leaked into prose"),
     (re.compile(r"\[\d{1,4}\]\s*(?:-|\bto\b|\ba\b)\s*\[\d{1,4}\]", re.I), "inclusive citation range ([a]-[b] or [a] a [b]): list explicit IDs [a], [b]"),
-    (re.compile(r'`"[^"\n]{15,280}"`'), "verbatim quote wrapped in code backticks (`\"...\"`): write plain quotes \"...\" [n]"),
+    (re.compile(r'`"[^"\n]{15,280}"`\s*\[\d{1,4}\]'), "verbatim quote wrapped in code backticks (`\"...\"` [n]): write plain quotes \"...\" [n]"),
     (re.compile(r"`(?:measured|computed|documented|medido|calculado|documentado)`[a-z]{1,3}\b", re.I), "backticked basis tag glued to suffix: write plain prose words without backticks"),
 ]
 INTERNAL_ID = re.compile(r"\bS\d+\.\d+\b")
@@ -80,7 +80,7 @@ STATUS = {
         r"all (?:verification )?checks? (?:ran|passed|completed)|"
         r"verification (?:status|checks?|ran|passed|completed)|"
         r"citation verification|arithmetic verification|independent (?:factual|adversarial|review)|"
-        r"checks? (?:that )?ran|verified against|self-review"
+        r"factual and adversarial|checks? (?:that )?ran|verified against|self-review"
         r")\b"
     ),
     "pt": re.compile(
@@ -90,8 +90,8 @@ STATUS = {
         r"todas as verifica[cç][oõ]es|verifica[cç][oõ]es (?:executadas?|realizadas?|rodaram|passaram)|"
         r"verifica[cç][aã]o (?:completa|executada|realizada|rodou|passou|independente|de cita[cç][oõ]es|aritm[eé]tica)|"
         r"passaram por verifica[cç][aã]o|auditoria (?:factual|adversarial|independente)|"
-        r"checagens? (?:executadas?|realizadas?|rodaram|passaram)|"
-        r"auto-?revis[aã]o|revis[aã]o independente"
+        r"revis[aã]o (?:factual|adversarial|independente)|checagens? (?:executadas?|realizadas?|rodaram|passaram)|"
+        r"auto-?revis[aã]o|verificad[oa]s? contra"
         r")\b"
     ),
 }
@@ -442,11 +442,12 @@ def check(path, lang, require_worked_case=False):
 
     opening = "\n".join(ln for _, ln in lines)[:STATUS_WINDOW]
     if not STATUS[lang].search(opening):
+        hint = 'e.g. "citation verification and independent review ran"' if lang == "en" else 'e.g. "verificação de citações e revisão independente executadas"'
         errors.append(
             (
                 0,
                 f"no verification status sentence in the first {STATUS_WINDOW} characters "
-                f"(lang={lang}) naming checks that ran or were skipped",
+                f"(lang={lang}) naming checks that ran or were skipped ({hint})",
             )
         )
 
