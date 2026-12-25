@@ -33,7 +33,7 @@ FIELDS = [
 LEGACY_FIELDS = {"reader", "entry", "point", "chain", "principle", "instance", "limit", "source"}
 
 TIER_BUDGETS = {
-    "standard": (150, 1200),
+    "standard": (150, 1350),
     "deep": (250, 1200),
 }
 

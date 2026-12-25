@@ -13,10 +13,11 @@
    python3 <SKILL_DIR>/scripts/build_ledger_from_packs.py --ledger research/ledger.json --harvest-quotes --map-out research/ledger-map.json research/T*.md && \
    python3 <SKILL_DIR>/scripts/count_sources.py research/T*.md
    ```
+   This auto-writes compact `research/ledger-lookup.txt` (`<pack>:<label> -> [<id>] (<read_status>) <title> | Q: "..."`). Read `research/ledger-lookup.txt` directly instead of running ad-hoc JSON inspection scripts.
 2. **Turn 2 (Merged Parallel Pre-Calc + Matrix + Telegraphic Plan):** Write ALL THREE in parallel in ONE turn:
-   - `<run-root>/scripts/precalc.py`: **stdlib-only** (`math`, `fractions`, `statistics`, never `sympy`/`numpy`), asserting every derived ratio, fee/spread/FX chain (consistent compounding across legs), capacity/token budget, `xychart-beta` curve array (harmonized denominators and matching rounded displays), and threshold inequality. **Never mention this script filename in reader-facing report prose.**
+   - `<run-root>/scripts/precalc.py`: **stdlib-only** (`math`, `fractions`, `statistics`, never `sympy`/`numpy`), asserting every derived ratio, broker/venue-specific tax and fee chain (consistent compounding across legs, explicit unit-size vs lot-size checks), capacity/token budget, `xychart-beta` curve array (harmonized single-scale denominators matching rounded prose values), and threshold inequality. **Never mention this script filename in reader-facing report prose.**
    - `research/synthesis-matrix.md`: compact, high-signal tables with (1) Source Appraisal & Origin Clusters (`O1..Ok`, collapsing echoing mirrors onto one ID), (2) Concept Matrix (`scoping`/`mlr`) or ACH/Criteria Matrix (`comparative`/`causal`, marking diagnostic `-`/`--` rows), (3) Contradictions & Heterogeneity Reconciliation, (4) Key Assumptions Check (KAC) & concrete Falsifiers, and (5) GRADE-CERQual Confidence Summary (`high`/`moderate`/`low`).
-   - `plans/sections.md`: **6 to 8 telegraphic 10-field Analytic Section Cards** (10 to 25 words per field; sum of card budgets calibrated honestly to **4,800 to 6,200 words** so actual body prose stays within `+/- 20%` of the frozen plan sum; check `target words:` equals the exact sum of budgets).
+   - `plans/sections.md`: **6 to 8 telegraphic 10-field Analytic Section Cards** (10 to 25 words per field; calibrate total plan sum honestly to **5,400 to 6,600 words** with per-card cap `1,350w`, targeting crisp **5,800 to 7,200 body words** within `+/- 15%` of the plan sum; check `target words:` equals the exact sum of budgets).
 3. **Turn 3 (Combined Pre-Calc + Cluster Sync + Plan Freeze):** Run ONE combined command:
    ```bash
    python3 scripts/precalc.py && \
@@ -24,12 +25,12 @@
    python3 <SKILL_DIR>/scripts/check_plan.py --tier standard --mode <mode> plans/sections.md
    ```
    Fix any card defect via surgical edit and re-run once.
-4. **Turn 4 (Clean Pass-1 Draft + First Gate Check):** Write `outputs/<slug>.md` adhering strictly to Sections 2 to 4 below, then run `build_and_gate.py` ONCE to catch any mechanical defect before verification.
+4. **Turn 4 (Clean Pass-1 Draft + First Gate Check):** Write `outputs/<slug>.md` adhering strictly to Sections 2 to 4 below (keeping sentences punchy `<= 35w` and section lengths `<= 1.15x` card budget on Pass 1 so the gate passes in 1 shot!), then run `build_and_gate.py` ONCE. If any `[style] -> FIX IN` error prints with inline `LINE:` excerpts, patch ONLY those exact lines via surgical edits (**NEVER rewrite the whole report with a full file overwrite!**).
 5. **Turn 5 (Parallel Dual Independent Review):** Dispatch **two independent workers in parallel** (inline compact prompts, zero extra brief-file turns; hand both the report path, `research/T*.md`, `research/synthesis-matrix.md`, and `research/attached/`):
-   - **Factual Verifier:** checks citation precision/recall, verbatim quotes, source-direction fidelity (no flipped conclusions), zero unread/`discovery-only` factual citations, and arithmetic/unit recomputation.
-   - **Adversarial Reviewer:** checks circular reporting (no same-cluster echo inflation), heterogeneity/reconciliations carried from matrix into prose, KAC/falsifiers, CERQual confidence calibration across sections, and Monday-morning actionability.
+   - **Factual Verifier:** checks (a) citation precision/recall and verbatim quotes, (b) source-direction fidelity and subgroup-vs-overall effect-size attribution (never ascribe a subgroup or high-school effect to an overall/university sample), (c) illustrative pack commentary vs primary source attribution, (d) unit-size vs lot-size multipliers and venue-specific tax/fee recomputation, (e) harmonized `xychart-beta` scales and visual traceability between Executive Summary headline bounds and analytical tables, and (f) zero unread/`discovery-only` factual citations.
+   - **Adversarial Reviewer:** checks protocol scope alignment (declaring any explicit task override), circular reporting (no same-cluster echo inflation), heterogeneity/reconciliations carried from matrix into prose, KAC/falsifiers, CERQual confidence calibration across sections, word-budget discipline (`<= 1.25x` plan), and Monday-morning actionability.
    Both return concise `FATAL` / `MAJOR` / `MINOR` lists (save to `outputs/.drafts/audit-factual.md` and `audit-adversarial.md` if helpful).
-6. **Turn 6 (Surgical Fixes + One-Shot Final Gate & Provenance):** Patch ONLY genuine `FATAL`/`MAJOR` findings via surgical edits (never rewrite passing sections!) and run ONE final command:
+6. **Turn 6 (Surgical Fixes + One-Shot Final Gate & Provenance):** Patch ONLY genuine `FATAL`/`MAJOR` findings and any flagged `LINE:` defects via surgical edits (**NEVER rewrite passing sections or overwrite the whole report!**) and run ONE final command:
    ```bash
    python3 <SKILL_DIR>/scripts/build_and_gate.py \
      --report outputs/<slug>.md --lang <en|pt> --tier standard --mode <mode> \
@@ -58,11 +59,11 @@
 - **confidence:** <high|moderate|low> (<CERQual rationale>; falsifier: <concrete observation that flips verdict>)
 - **worked_case:** <dated numeric/comparative walkthrough spec; or `none: <reason>`>
 - **boundary:** <what is excluded and which section owns it>
-- **budget:** <integer 150..1200; calibrate total plan sum to 4800..6200w for Standard>
+- **budget:** <integer 150..1350; calibrate total plan sum honestly to 5400..6600w for Standard>
 - **file:** <outputs/slug.md#sec-1-1 or outputs/sections/subsections/01.1-slug.md>
 ```
 
-- **Hard card gates:** unique `file` per card; NEVER write raw pack labels (`T1:S2`) in `evidence` (use mapped ledger IDs `[n]`); EVERY `confidence` must name a falsifier or key assumption; `>= 1` substantive `rebuttal` across the plan; `>= 1` substantive `worked_case` in `comparative`/`causal`/`mlr`. Keep total actual body prose within `+/- 20%` of the frozen plan sum (aim for crisp **5,200 to 6,800 body words** in Standard; avoid bloated 8,500+ word walls).
+- **Hard card gates:** unique `file` per card; NEVER write raw pack labels (`T1:S2`) in `evidence` (use mapped ledger IDs `[n]`); EVERY `confidence` must name a falsifier or key assumption; `>= 1` substantive `rebuttal` across the plan; `>= 1` substantive `worked_case` in `comparative`/`causal`/`mlr`. Stay disciplined per section (`<= 1.15x` each card budget) so total body prose lands at a crisp **5,800 to 7,200 words** (`<= 1.25x` frozen plan sum; never drift to 8,500+ words).
 
 ---
 
@@ -70,19 +71,19 @@
 
 - **Opening (first 1,200 chars):**
   1. Single `# <Report Title>` (dated honestly to the evidence window).
-  2. One plain-prose **verification status sentence** naming exact checks run (citation verification, arithmetic verification, independent factual and adversarial review) and any blocked/unread channels without leaking internal pipeline jargon (`run root`, `source-pack`, `frozen packs`, `pacotes congelados`, `outputs/.drafts/`, `research/attached/`).
-  3. One compact **`> [!summary]` Executive Verdict callout** (3 to 5 crisp causal bullets `<= 140w` citing `[n]`), followed by an ordered **5 to 6 step Monday-morning start list** with exact repo/filenames, required flags/settings, target environment, and failure/fallback paths.
+  2. **Two crisp sentences (`<= 30w` each, NEVER a single 60-word run-on!)** stating verification status (citation verification, arithmetic verification, independent factual and adversarial review), any blocked/unread channels, and **any explicit scope/language override relative to `protocol.md`**, without leaking internal pipeline jargon (`run root`, `source-pack`, `frozen packs`, `pacotes congelados`, `evidence freeze`, `pack summary`, `task brief`, `outputs/.drafts/`, `research/attached/`).
+  3. One compact **`> [!summary]` Executive Verdict callout** (3 to 5 crisp causal bullets `<= 140w` citing `[n]`; ensure every headline number/bound also appears directly in its corresponding analytical table), followed by an ordered **5 to 6 step Monday-morning start list** with exact repo/filenames, required flags/settings, target environment, and failure/fallback paths.
 - **Disciplined Callouts (always expanded, zero stacked back-to-back callouts without prose between them, zero duplicate prefixes like `[!example] Exemplo:`, zero bold titles):**
   - `> [!summary]` (1 BLUF at top, optional 1 closing synthesis).
   - `> [!example]` (1 to 3 concrete worked cases following the 6 movements below).
   - `> [!warning]` (concise 2 to 4 line operational trap, hard limit, or concrete falsifier).
-  - `> [!obs]` (concise 2 to 4 line term/method recap right before first use, only when needed).
-- **Structured Worked Cases (`> [!example]`, 6 Mandatory Movements, 250 to 520 words):**
+  - `> [!note]` (concise 2 to 4 line term/method recap right before first use, only when needed).
+- **Structured Worked Cases (`> [!example]`, 6 Mandatory Movements, 250 to 500 words):**
   ```markdown
   > [!example] Descriptive Title (no "Example:"/"Exemplo:" prefix)
   > **Scenario and Inputs:** (PT: **Cenário e dados:**) Self-contained dated inputs, units, exact strings/parameters, and target question [n].
   >
-  > **Assumptions and Applicability:** (PT: **Premissas e aplicabilidade:**) Preconditions, date/version bounds, and basis (`measured`, `computed`, `documented`).
+  > **Assumptions and Applicability:** (PT: **Premissas e aplicabilidade:**) Preconditions, date/version bounds, and plain unbackticked basis (measured/computed/documented; PT: medido/calculado/documentado).
   >
   > **Qualitative Expectation:** (PT: **Expectativa qualitativa:**) 1 to 2 sentences predicting direction/regime/order of magnitude before computing.
   >
@@ -92,24 +93,24 @@
   >
   > **Sensitivity and Perturbation:** (PT: **Perturbação e sensibilidade:**) 2 to 4 crisp bullet points (`> - `) varying one load-bearing parameter at a time (never a 130-word wall!) showing the exact threshold that confirms or flips the verdict.
   ```
-- **Table-vs-Prose Separation (NEVER dump `>= 4` numeric tuples inline in a paragraph!):**
-  - Put multi-item comparisons (fees, RPMs, benchmarks, cohorts, options, contradictions) into clean Markdown tables with: (1) standalone bold `**Descriptive Table Title**` + blank line above, (2) an **operational/decision interpretation column**, (3) compact `*Note: ...*` / `*Nota: ...*` caption below (units, date, basis), and (4) prose below interpreting **2 to 3 contrasting archetypes** instead of reciting every row.
-- **Heading & Paragraph Rhythm:**
-  - Break any section `> 950` words with **2+ thematic `####` subheadings** (hard fail `> 1,100w` with zero `####`).
-  - Keep paragraphs crisp (**60 to 110 words**; hard cap `180w`) and sentences punchy (**15 to 28 words**; hard fail `> 55w`; hard fail if `> 12` sentences exceed `40w`).
+- **Table-vs-Prose Separation (NEVER dump `>= 4` numeric tuples, Key Assumptions, venue/fee comparisons, or `>= 4`-study cohorts inline in a paragraph!):**
+  - Put multi-item comparisons (fees, RPMs, benchmarks, cohorts, Key Assumptions, options, contradictions) into clean Markdown tables (or compact bullets) with: (1) standalone bold `**Descriptive Table Title**` + blank line above, (2) an **operational/decision interpretation column**, (3) compact `*Note: ...*` / `*Nota: ...*` caption below (units, date, and plain unbackticked basis stated once for the table), and (4) prose below interpreting **2 to 3 contrasting archetypes** instead of reciting every row.
+- **Heading Hierarchy & Paragraph Rhythm:**
+  - **Never skip heading levels or repeat a parent title:** use `###` directly under `##`, `####` only under `###`, and never give `###` the same title as its parent `##`. Split any `##` section `> 950w` with **2+ `###` subheadings** (or any `###` `> 950w` with `####`; hard fail `> 1,100w`).
+  - Keep paragraphs crisp (**60 to 110 words**; hard cap `180w`) and sentences punchy (**15 to 28 words**; hard fail `> 55w`; hard fail if `> 12` sentences exceed `40w`). Aim for `<= 8` sentences over `35w` on Pass 1 so zero style retries are needed.
 - **Deterministic Mermaid Visuals (1 `flowchart LR/TD` + 1 `xychart-beta` per report where clarity gains):**
   - Proper accents/Unicode in titles and labels (`mês`, `ação`, `opção`, `≤`, `≥`); quote flowchart labels with parens `id["Label (info)"]`; zero `<br/>`, `&gt;`, or `stateDiagram` `id["..."]`.
-  - In `xychart-beta`: harmonize all plotted bars/lines on the **same denominator/unit**, match exact rounded values to prose, use ASCII `.` decimals in `[...]`, match `x-axis` length, state sample size `n` if small, and place a 1-line `*Note: Series 1 = ..., Series 2 = ...*` legend below.
+  - In `xychart-beta`: plot **only directly comparable metrics on one exact unit/scale** (never mix Cohen's $d$ and Hedges' $g$ or heterogeneous denominators on one unlabeled axis), match exact rounded values to prose, use ASCII `.` decimals in `[...]`, match `x-axis` length, state sample size `n` if small, and place a 1-line `*Note: Series 1 = ..., Series 2 = ...*` legend below.
 
 ---
 
 ## 4. Prose, Epistemic, Citation & Formatting Hard Gates (Pass on Shot 1)
 
-- **Epistemic honesty in prose:** express `high`/`moderate`/`low` (`alta`/`moderada`/`baixa`) CERQual confidence and rationale naturally inside **every major analytical section** (carry every `moderate`/`low` caveat and every heterogeneity reconciliation from `synthesis-matrix.md` into the body). Embed **2 to 4 short verbatim quotes** (`"..." [n]`) on the highest-stakes legal, policy, or empirical claims. Never invent external form names, clauses, or specs absent from the read packs.
+- **Epistemic honesty in prose:** express `high`/`moderate`/`low` (`alta`/`moderada`/`baixa`) confidence and rationale naturally inside **every major analytical section** (carry every `moderate`/`low` caveat and every heterogeneity reconciliation from `synthesis-matrix.md` into the body). State evidentiary basis naturally in the report language (`measured`/`computed`/`documented` in EN; `medido`/`calculado`/`documentado` in PT) once per table or worked-case caption rather than repeating `(basis: ...)` throughout prose or wrapping basis words in backticks. Embed **2 to 4 short plain verbatim quotes** (`"..." [n]`, never backticked `` `"..."` ``) on the highest-stakes legal, policy, or empirical claims. Never invent external form names, clauses, or specs absent from the read packs.
 - **Citations:** cite ONLY `(read)` ledger IDs `[n]` (never `discovery-only`, never `(URL verified, not read in full)`, never inclusive ranges like `[8]-[12]` or `[8] a [12]`, max 3 citations per sentence). Every analytical `##` section must carry citations. Do not double-cite echoing sources from the same Origin Cluster on one line as if independent.
 - **Closing order (fixed for idempotent `render --replace-in`):** place `## Suggested PDFs/articles for a possible second research pass` (PT: `## Sugestões de leitura para uma segunda rodada`) immediately **above** `## Sources`.
 - **Zero surface defects:**
-  - Zero em/en dashes or ASCII ` -- `; zero filler openers/riders (`It is worth noting`, `Vale ressaltar`, `Cabe destacar`, `É importante notar`); zero form-label lines (plain `Confidence:` or bold `**Verdict:**`, `- **Status:**`); zero leaked pack/plan/cluster IDs (`S2.1`, `T1:S2`, `cluster O4`, `BRIEFING`).
-  - Expand every technical acronym on first appearance (`CTR`, `AVD`, `C2PA`, `DTE`, `TVL`, `SRS`, `KR-20`, etc.).
-  - **Currency:** use idiomatic escaped `R\$ 200` / `US\$ 15` (or ISO `BRL 200` / `USD 15` in tables); NEVER raw `R$ 200` / `US$ 15` (auto-escaped by cleanup) and **NEVER backticked currency** (`` `R$ 200` ``). Never alter currency symbols inside direct verbatim quotes.
+  - Zero em/en dashes or ASCII ` -- `; zero filler openers/riders (`It is worth noting`, `Importantly,`, `Crucially,`, `Notably,`, `Vale ressaltar`, `Cabe destacar`, `Note que`, `Observe que`); zero form-label lines (plain `Confidence:` or bold `**Verdict:**`, `- **Status:**`); zero leaked pack/plan/cluster IDs (`S2.1`, `T1:S2`, `cluster O4`, `BRIEFING`).
+  - Expand every technical acronym AND never leave framework shorthand (`WoE`, `KAC`, `ACH`, `CERQual`) or specialized abbreviations (`PET-PEESE`, `SLIM`, `NOTO`, `EAV`, `C2PA`, `DTE`, `TVL`, `SRS`, `KR-20`) unexpanded on first appearance (prefer plain words like "Weight of Evidence" and "Key Assumptions").
+  - **Currency (clean ISO everywhere):** write ISO **`BRL 200` / `USD 15`** consistently across prose, tables, and `\text{BRL}`/`\text{USD}` inside LaTeX math (zero `$` math collisions, zero `R&#36;` raw HTML entities, zero `R\$`, and **NEVER backtick currency** like `` `R$ 200` ``; bare `R$`/`US$` outside quotes is auto-normalized to `BRL`/`USD` by cleanup). Preserve original symbols inside direct verbatim quotes `"..."`.
   - **LaTeX:** balanced inline `$...$`, braced PT decimal commas (`$2{,}7$`) in `--lang pt`, outer `$$` lines around multi-row `\begin{align*}`, standalone multi-line `$$...$$` for single equations (never 1-row `align*`, never single-line `$$...$$`, never numbered `\begin{align}`/`\begin{equation}`), use `$\le$`/`$\ge$`/`$\neq$` over ASCII `<=`/`>=`/`/=`.

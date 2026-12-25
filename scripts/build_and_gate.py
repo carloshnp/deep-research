@@ -261,23 +261,64 @@ def main(argv: list[str] | None = None) -> int:
     else:
         errors.append(f"[ledger] missing ledger file: {ledger_path}")
 
-    # 6. Report style gate (error-first with -> FIX IN routing!)
+    # 6. Report style gate (error-first with -> FIX IN routing + inline offending line excerpts!)
     need_wc = args.mode in ("comparative", "causal", "mlr") and args.tier in ("standard", "deep")
     buf_style = io.StringIO()
     with redirect_stdout(buf_style):
         rc_style = CRS.check(str(report_path), args.lang, require_worked_case=need_wc)
+    raw_report_lines = report_path.read_text(encoding="utf-8", errors="replace").splitlines()
     style_lines = buf_style.getvalue().splitlines()
     for ln in style_lines:
         if ln.startswith("ERROR line "):
             m = re.match(r"ERROR line (\d+): (.+)", ln)
             if m:
                 lno = int(m.group(1))
+                msg = m.group(2)
                 loc = _map_line(lno, line_map, str(report_path)) if lno > 0 else str(report_path)
-                errors.append(f"[style] -> FIX IN {loc}: {m.group(2)}")
+                excerpt = ""
+                if 1 <= lno <= len(raw_report_lines):
+                    raw_snip = raw_report_lines[lno - 1].strip()
+                    if len(raw_snip) > 160:
+                        raw_snip = raw_snip[:157] + "..."
+                    excerpt = f"\n      LINE: {raw_snip}"
+                elif lno == 0 and "too many long sentences" in msg:
+                    # Inline up to 12 offending long-sentence line previews so zero ad-hoc python is needed
+                    hit_nums = [int(x) for x in re.findall(r"L(\d+)\(\d+w\)", msg)][:12]
+                    previews = []
+                    for hn in hit_nums:
+                        if 1 <= hn <= len(raw_report_lines):
+                            sn = raw_report_lines[hn - 1].strip()
+                            if len(sn) > 130:
+                                sn = sn[:127] + "..."
+                            previews.append(f"\n      L{hn}: {sn}")
+                    excerpt = "".join(previews)
+                errors.append(f"[style] -> FIX IN {loc}: {msg}{excerpt}")
             else:
                 errors.append(f"[style] {ln}")
         elif ln.startswith("WARN "):
             warnings.append(f"[style] {ln}")
+
+    # 6b. Check body-word drift vs frozen plan budget (if plans/sections.md or --plans exists)
+    plan_sum_words = 0
+    cand_plans = list(args.plans) if getattr(args, "plans", None) else (["plans/sections.md"] if Path("plans/sections.md").is_file() else [])
+    for pf in cand_plans:
+        pp = Path(pf)
+        if pp.is_file():
+            for bm in re.finditer(r"^\s*-\s+\*\*budget:\*\*\s+(\d+)", pp.read_text(encoding="utf-8", errors="replace"), re.M):
+                plan_sum_words += int(bm.group(1))
+    if plan_sum_words > 0:
+        prose_only, _ = S._split_draft(report_path.read_text(encoding="utf-8", errors="replace"))
+        body_no_fence = re.sub(r"```.*?```", "", prose_only, flags=re.S)
+        body_w = len(body_no_fence.split())
+        ratio = body_w / plan_sum_words
+        if ratio > 1.25:
+            warnings.append(
+                f"[budget] body prose is {body_w}w vs frozen plan sum {plan_sum_words}w ({ratio:.2f}x > 1.25x): tighten verbose prose or reconcile plan budgets"
+            )
+        elif ratio < 0.70:
+            warnings.append(
+                f"[budget] body prose is {body_w}w vs frozen plan sum {plan_sum_words}w ({ratio:.2f}x < 0.70x): check for thin sections"
+            )
 
     # 7. Citation verify gate
     cited_count = 0

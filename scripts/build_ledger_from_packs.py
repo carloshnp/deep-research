@@ -351,6 +351,23 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         print(f"map written: {args.map_out}")
+    by_id = {s["id"]: s for s in L.load_ledger(ledger).get("sources", [])}
+    lookup_path = ledger.with_name(ledger.stem + "-lookup.txt")
+    lookup_lines = []
+    for r in out:
+        src = by_id.get(r["id"], {})
+        qs = src.get("evidence_quotes") or []
+        q_snip = ""
+        if qs:
+            q0 = str(qs[0]).replace("\n", " ").strip()
+            if len(q0) > 105:
+                q0 = q0[:102] + "..."
+            q_snip = f' | Q: "{q0}"'
+        lookup_lines.append(
+            f"{r['pack'].split('-')[0]}:{r['label']:<6} -> [{r['id']:>3}] ({r['read_status']:<15}) {r['title'][:82]}{q_snip}"
+        )
+    lookup_path.write_text("\n".join(lookup_lines) + "\n", encoding="utf-8")
+    print(f"lookup written: {lookup_path} ({len(lookup_lines)} lines)")
     return 0
 
 

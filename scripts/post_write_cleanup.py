@@ -121,10 +121,15 @@ def _sources_cutoff(lines):
 
 
 def escape_currency_outside_code(line):
-    """Escape bare R$ N / US$ N -> R\\$ N / US\\$ N outside backtick code spans."""
-    parts = re.split(r"(`[^`]*`)", line)
+    """Normalize bare R$/US$ (and R\\$/US\\$) -> ISO BRL/USD outside code spans and verbatim quotes."""
+    parts = re.split(r'(`[^`]*`|"[^"\n]{4,320}")', line)
     for idx in range(0, len(parts), 2):
-        parts[idx] = re.sub(r"(?<!\\)(US|R)\$(\s*\d)", r"\1\\$\2", parts[idx])
+        seg = parts[idx]
+        seg = re.sub(r"\bUS\\?\$\s*(\d)", r"USD \1", seg)
+        seg = re.sub(r"\bR\\?\$\s*(\d)", r"BRL \1", seg)
+        seg = re.sub(r"\(US\\?\$\s*/\s*R\\?\$\)", "(USD / BRL)", seg)
+        seg = re.sub(r"\(R\\?\$\s*/\s*US\\?\$\)", "(BRL / USD)", seg)
+        parts[idx] = seg
     return "".join(parts)
 
 
@@ -132,7 +137,7 @@ def clean(text, lang):
     stats = {"changed": 0, "sci": 0, "curr": 0}
     lines = text.split("\n")
     cutoff = _sources_cutoff(lines)
-    out, in_fence = [], False
+    out, in_fence, in_math = [], False, False
     for idx, line in enumerate(lines):
         if idx >= cutoff:
             out.append(line)
@@ -146,9 +151,17 @@ def clean(text, lang):
         if in_fence:
             out.append(line)
             continue
+        stripped_q = re.sub(r"^(?:>\s*)+", "", body).strip()
+        if stripped_q == "$$":
+            in_math = not in_math
+            out.append(line)
+            continue
         n_sci = count_sci(body)
         stats["sci"] += n_sci
-        has_curr = bool(CURRENCY.search(re.sub(r"`[^`]*`", "", body)))
+        stripped_cq = re.sub(r'`[^`]*`|"[^"\n]{4,320}"', "", body)
+        has_curr = (not in_math) and bool(
+            re.search(r"(?:\b(?:US|R)\\?\$\s*\d|\((?:US|R)\\?\$\s*/\s*(?:US|R)\\?\$\))", stripped_cq)
+        )
         if EM not in body and EN not in body and not n_sci and not has_curr:
             out.append(line)
             continue

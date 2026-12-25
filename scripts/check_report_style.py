@@ -63,10 +63,12 @@ PROCESS = [
     ),
     (re.compile(r"\bplan gate\b", re.I), "plan gate (process word)"),
     (re.compile(r"outputs/\.drafts/\S+"), "internal draft path leak"),
-    (re.compile(r"\b(?:source-pack|run root|pacotes?\s+congelados?|frozen\s+packs?|non-standard\s+(?:source|pack)\s+labels?)\b", re.I), "internal pipeline jargon leak"),
+    (re.compile(r"\b(?:source-pack|run root|pacotes?\s+congelados?|frozen\s+packs?|non-standard\s+(?:source|pack)\s+labels?|evidence\s+freeze|pack\s+summary|task\s+brief)\b", re.I), "internal pipeline jargon leak"),
     (re.compile(r"research/attached/\S+"), "internal research/attached/ file path leak in prose"),
     (re.compile(r"\bcluster\s+`?O\d+`?\b", re.I), "internal Origin Cluster code (cluster O#) leaked into prose"),
     (re.compile(r"\[\d{1,4}\]\s*(?:-|\bto\b|\ba\b)\s*\[\d{1,4}\]", re.I), "inclusive citation range ([a]-[b] or [a] a [b]): list explicit IDs [a], [b]"),
+    (re.compile(r'`"[^"\n]{15,280}"`'), "verbatim quote wrapped in code backticks (`\"...\"`): write plain quotes \"...\" [n]"),
+    (re.compile(r"`(?:measured|computed|documented|medido|calculado|documentado)`[a-z]{1,3}\b", re.I), "backticked basis tag glued to suffix: write plain prose words without backticks"),
 ]
 INTERNAL_ID = re.compile(r"\bS\d+\.\d+\b")
 PACK_LABEL_LEAK = re.compile(r"\bT\d+[:\-]S?\d+\b")
@@ -77,6 +79,7 @@ STATUS = {
         r"did not run|not run|not checked|skipped|blocked|"
         r"all (?:verification )?checks? (?:ran|passed|completed)|"
         r"verification (?:status|checks?|ran|passed|completed)|"
+        r"citation verification|arithmetic verification|independent (?:factual|adversarial|review)|"
         r"checks? (?:that )?ran|verified against|self-review"
         r")\b"
     ),
@@ -85,7 +88,8 @@ STATUS = {
         r"n[aã]o (?:executad[oa]s?|rodou|rodaram|verificad[oa]s?|foi executad[oa])|"
         r"pulad[oa]s?|ignorad[oa]s?|bloquead[oa]s?|"
         r"todas as verifica[cç][oõ]es|verifica[cç][oõ]es (?:executadas?|realizadas?|rodaram|passaram)|"
-        r"verifica[cç][aã]o (?:completa|executada|realizada|rodou|passou)|"
+        r"verifica[cç][aã]o (?:completa|executada|realizada|rodou|passou|independente|de cita[cç][oõ]es|aritm[eé]tica)|"
+        r"passaram por verifica[cç][aã]o|auditoria (?:factual|adversarial|independente)|"
         r"checagens? (?:executadas?|realizadas?|rodaram|passaram)|"
         r"auto-?revis[aã]o|revis[aã]o independente"
         r")\b"
@@ -111,14 +115,16 @@ FILLERS = {
     "en": re.compile(
         r"\b(it is worth noting|it should be emphasized|it is important to note|"
         r"needless to say|highlighting that|underscoring the importance of|"
-        r"emphasizing the role of|studies show that|experts agree that)\b",
+        r"emphasizing the role of|studies show that|experts agree that)\b|"
+        r"^(?:>\s*)?(Importantly|Crucially|Notably),\s",
         re.I,
     ),
     "pt": re.compile(
         r"\b([ée] importante notar|vale ressaltar|vale notar|vale destacar|cabe destacar|"
         r"de suma import[âa]ncia|no final do dia|em outras palavras|"
         r"destacando que|ressaltando a import[âa]ncia|evidenciando o papel|"
-        r"estudos mostram que|[ée] sabido que)\b",
+        r"estudos mostram que|[ée] sabido que)\b|"
+        r"^(?:>\s*)?(Note que|Observe que|Importante notar que)\s",
         re.I,
     ),
 }
@@ -239,23 +245,39 @@ def check_align_blocks(lines):
 
 
 def check_tables_and_sections(lines):
-    """Check bold table titles, italic captions, and #### subheadings in long (>1,100w) sections."""
+    """Check bold table titles, italic captions, heading hierarchy, and subheadings in long (>1,100w) sections."""
     errs, warns = [], []
-    # 1. Section length vs #### presence
+    # 1. Section length vs subheading presence + no skipped heading levels + no duplicate H2/H3 titles
     sec_start = 0
     sec_title = ""
     sec_words = 0
     sec_has_h4 = False
     sec_has_child_h3 = False
+    last_heading_level = 1
+    last_h2_norm = ""
+
+    def _norm_h(h):
+        t = re.sub(r"^#{2,4}\s+", "", h.strip())
+        t = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", t)
+        return re.sub(r"\s+", " ", t).strip().lower()
+
     for i, ln in lines:
         if ln.startswith("## ") or ln.startswith("### "):
             if sec_title and not sec_has_child_h3 and sec_words > LONG_SECTION_WORDS and not sec_has_h4:
+                needed = "###" if sec_title.startswith("## ") else "####"
                 errs.append((
                     sec_start,
-                    f"section {sec_title!r} has {sec_words} words with zero #### subheadings (split sections > {LONG_SECTION_WORDS}w with ####)",
+                    f"section {sec_title!r} has {sec_words} words with zero {needed} subheadings (split sections > {LONG_SECTION_WORDS}w)",
                 ))
             if ln.startswith("### ") and sec_title.startswith("## "):
                 sec_has_child_h3 = True
+            if ln.startswith("## "):
+                last_heading_level = 2
+                last_h2_norm = _norm_h(ln)
+            else:
+                if last_h2_norm and _norm_h(ln) == last_h2_norm:
+                    errs.append((i, f"duplicate heading title repeats parent ## section verbatim: {ln.strip()!r}"))
+                last_heading_level = 3
             sec_start = i
             sec_title = ln.strip()
             sec_words = 0
@@ -263,12 +285,16 @@ def check_tables_and_sections(lines):
             sec_has_child_h3 = False
             continue
         if ln.startswith("#### "):
+            if last_heading_level == 2:
+                errs.append((i, "skipped heading level (#### directly under ##): use ### under ## and #### only under ###"))
             sec_has_h4 = True
+            last_heading_level = 4
         sec_words += len(ln.split())
     if sec_title and not sec_has_child_h3 and sec_words > LONG_SECTION_WORDS and not sec_has_h4:
+        needed = "###" if sec_title.startswith("## ") else "####"
         errs.append((
             sec_start,
-            f"section {sec_title!r} has {sec_words} words with zero #### subheadings (split sections > {LONG_SECTION_WORDS}w with ####)",
+            f"section {sec_title!r} has {sec_words} words with zero {needed} subheadings (split sections > {LONG_SECTION_WORDS}w)",
         ))
 
     # 2. Markdown tables outside callouts: expect standalone bold **Title** above
@@ -431,7 +457,8 @@ def check(path, lang, require_worked_case=False):
             errors.append((i, "ASCII ' -- ' dash workaround in prose: use comma, colon, or parentheses"))
         m_fil = FILLERS[lang].search(ln)
         if m_fil:
-            errors.append((i, f"filler opener/rider ({m_fil.group(1)!r}): delete and state the point directly"))
+            hit_f = m_fil.group(1) or m_fil.group(2)
+            errors.append((i, f"filler opener/rider ({hit_f!r}): delete and state the point directly"))
         if DUP_CALLOUT_BADGE.match(ln):
             errors.append((i, "redundant callout prefix (e.g. '[!example] Exemplo:'): write descriptive title only"))
         if COLLAPSED_CALLOUT.match(ln):
@@ -442,7 +469,7 @@ def check(path, lang, require_worked_case=False):
         backtick_curr_count += len(BACKTICK_CURRENCY.findall(ln))
         no_code = re.sub(r"`[^`]*`", "", ln)
         if RAW_CURRENCY.search(no_code):
-            errors.append((i, "raw currency '$' (R$/US$) collides with LaTeX math: use BRL/USD or escaped R\\$/US\\$"))
+            errors.append((i, "raw currency '$' (R$/US$) collides with LaTeX math: write ISO BRL/USD"))
         no_disp = no_code.replace("$$", "")
         if no_disp.count("$") % 2 == 1:
             errors.append((i, "unbalanced inline '$' math delimiter on line"))
@@ -453,7 +480,7 @@ def check(path, lang, require_worked_case=False):
             errors.append((i, f"numbered LaTeX environment \\begin{{{m_nl.group(1)}}}: use starred {m_nl.group(1)}*"))
 
     if backtick_curr_count > 5:
-        errors.append((0, f"backtick currency spam ({backtick_curr_count} occurrences like `R$ 200`): write plain BRL/USD or R\\$/US\\$"))
+        errors.append((0, f"backtick currency spam ({backtick_curr_count} occurrences like `R$ 200`): write plain ISO BRL/USD"))
 
     errors.extend(check_mermaid_blocks(mermaid_blocks))
     errors.extend(check_align_blocks(lines))
@@ -478,7 +505,7 @@ def check(path, lang, require_worked_case=False):
             warn_sent_hits.append((i, n))
             warnings.append((i, f"sentence of {n} words (warn above {SENT_WARN_WORDS})"))
     if len(warn_sent_hits) > MAX_WARN_SENTS:
-        lines_preview = ", ".join(f"L{ln}({w}w)" for ln, w in warn_sent_hits[:8])
+        lines_preview = ", ".join(f"L{ln}({w}w)" for ln, w in warn_sent_hits[:40])
         errors.append((
             0,
             f"too many long sentences ({len(warn_sent_hits)} sentences > {SENT_WARN_WORDS}w, max {MAX_WARN_SENTS}): split {lines_preview}",
