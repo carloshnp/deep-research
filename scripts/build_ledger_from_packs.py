@@ -222,28 +222,46 @@ def parse_pack(path: Path) -> list[dict[str, str]]:
 
 
 def harvest_pack_quotes(ledger_path: Path, pack_path: Path, label_to_id: dict[str, int]) -> int:
-    """Attach verbatim blockquote excerpts (> "...") found in a pack to their linked ledger source."""
+    """Attach verbatim excerpts (> "..." or inline "...") in a pack to their linked ledger source."""
     text = pack_path.read_text(encoding="utf-8", errors="replace")
     attached = 0
     cur_label = ""
-    heading_label_re = re.compile(r"\b(S\d+|T\d+[:\-]S\d+|B\d+)\b")
-    quote_re = re.compile(r'^>\s*["\u201c]([^"\u201d]{20,400})["\u201d]')
+    heading_label_re = re.compile(r"\b(S\d+|T\d+[:\-]S?\d+|B\d+)\b")
+    bq_quote_re = re.compile(r'^>\s*["\u201c]([^"\u201d]{25,400})["\u201d]')
+    inline_quote_re = re.compile(r'["\u201c]([^"\u201d]{35,320})["\u201d]')
+
+    def _resolve_lbl(raw_lbl: str) -> str:
+        if raw_lbl in label_to_id:
+            return raw_lbl
+        for sep in (":", "-"):
+            if sep in raw_lbl:
+                tail = raw_lbl.split(sep, 1)[1]
+                if tail in label_to_id:
+                    return tail
+                if tail.isdigit() and f"S{tail}" in label_to_id:
+                    return f"S{tail}"
+        return ""
+
     for line in text.splitlines():
-        if line.startswith("#") or line.lstrip().startswith(("-", "*")):
-            m = heading_label_re.search(line)
-            if m:
-                raw_lbl = m.group(1)
-                if raw_lbl in label_to_id:
-                    cur_label = raw_lbl
-                elif ":" in raw_lbl and raw_lbl.split(":", 1)[1] in label_to_id:
-                    cur_label = raw_lbl.split(":", 1)[1]
-        qm = quote_re.match(line.strip())
-        if qm and cur_label and cur_label in label_to_id:
-            sid = label_to_id[cur_label]
-            qtxt = qm.group(1).strip()
+        s = line.strip()
+        if not s or s.startswith("|"):
+            continue
+        m = heading_label_re.search(s)
+        if m:
+            resolved = _resolve_lbl(m.group(1))
+            if resolved:
+                cur_label = resolved
+        if not cur_label or cur_label not in label_to_id:
+            continue
+        qm = bq_quote_re.match(s)
+        cands = [qm.group(1).strip()] if qm else [im.group(1).strip() for im in inline_quote_re.finditer(s)]
+        for qtxt in cands[:2]:
+            if len(qtxt.split()) < 5 or "http://" in qtxt or "https://" in qtxt:
+                continue
             try:
-                L.attach_quote(ledger_path, sid, qtxt, text)
+                L.attach_quote(ledger_path, label_to_id[cur_label], qtxt, text)
                 attached += 1
+                break
             except SystemExit:
                 pass
     return attached

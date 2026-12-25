@@ -120,8 +120,16 @@ def _sources_cutoff(lines):
     return idx
 
 
+def escape_currency_outside_code(line):
+    """Escape bare R$ N / US$ N -> R\\$ N / US\\$ N outside backtick code spans."""
+    parts = re.split(r"(`[^`]*`)", line)
+    for idx in range(0, len(parts), 2):
+        parts[idx] = re.sub(r"(?<!\\)(US|R)\$(\s*\d)", r"\1\\$\2", parts[idx])
+    return "".join(parts)
+
+
 def clean(text, lang):
-    stats = {"changed": 0, "sci": 0}
+    stats = {"changed": 0, "sci": 0, "curr": 0}
     lines = text.split("\n")
     cutoff = _sources_cutoff(lines)
     out, in_fence = [], False
@@ -140,10 +148,16 @@ def clean(text, lang):
             continue
         n_sci = count_sci(body)
         stats["sci"] += n_sci
-        if EM not in body and EN not in body and not n_sci:
+        has_curr = bool(CURRENCY.search(re.sub(r"`[^`]*`", "", body)))
+        if EM not in body and EN not in body and not n_sci and not has_curr:
             out.append(line)
             continue
         new = sci_in_math(body, lang) if n_sci else body
+        if has_curr:
+            escaped = escape_currency_outside_code(new)
+            if escaped != new:
+                stats["curr"] += 1
+                new = escaped
         if EM in new or EN in new:
             new = tidy(dash_fix(new, lang))
         if new != body:

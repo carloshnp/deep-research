@@ -113,10 +113,20 @@ def _write_provenance(
     count_data: dict | None,
     ledger_sources: list[dict],
     cited_count: int,
+    planned_words: int,
+    actual_body_words: int,
+    prose_quotes_count: int,
     status_label: str,
 ) -> None:
     raw_bytes = report_path.read_bytes()
     sha = hashlib.sha256(raw_bytes).hexdigest()
+    led_read = sum(1 for s in ledger_sources if s.get("read_status") == "read")
+    led_unread = sum(1 for s in ledger_sources if s.get("read_status") == "verified_unread")
+    led_disc = sum(1 for s in ledger_sources if s.get("read_status") == "discovery")
+    led_unk = len(ledger_sources) - led_read - led_unread - led_disc
+    led_clusters = len({s.get("origin_cluster") for s in ledger_sources if s.get("origin_cluster")})
+    quoted = sum(1 for s in ledger_sources if s.get("quotes"))
+
     lines = [
         f"# Provenance: {report_path.stem}",
         "",
@@ -129,23 +139,29 @@ def _write_provenance(
         f"- **Final Byte Count:** {len(raw_bytes)}",
         f"- **SHA-256:** `{sha}`",
     ]
+    if planned_words > 0:
+        ratio = actual_body_words / planned_words
+        lines.append(
+            f"- **Word Budget Calibration:** planned={planned_words} words, actual_body={actual_body_words} words ({ratio:.2f}x)"
+        )
+    else:
+        lines.append(f"- **Actual Body Words:** {actual_body_words}")
     if count_data:
         lines.extend([
             "",
-            "## Source Counts (Reconciled via `count_sources.py`)",
+            "## Pack Row Counts (Non-Deduplicated Rows via `count_sources.py`)",
             f"- **Pack files:** {count_data['files']}",
-            f"- **Source table rows:** {count_data['rows']}",
-            f"- **Distinct canonical URLs:** {count_data['distinct_urls']}",
-            f"- **Distinct Origin Clusters:** {count_data['distinct_origin_clusters']}",
-            f"- **Read-status split:** read={count_data['read']}, verified_unread={count_data['verified_unread']}, discovery_only={count_data['discovery']}, unlabelled={count_data['unknown']}",
+            f"- **Source table rows:** {count_data['rows']} (read={count_data['read']}, verified_unread={count_data['verified_unread']}, discovery_only={count_data['discovery']}, unlabelled={count_data['unknown']})",
+            f"- **Distinct canonical URLs across packs:** {count_data['distinct_urls']}",
+            f"- **Distinct Origin Clusters (packs + matrix):** {max(count_data['distinct_origin_clusters'], led_clusters)}",
         ])
-    quoted = sum(1 for s in ledger_sources if s.get("quotes"))
     lines.extend([
         "",
-        "## Citation Ledger Summary",
-        f"- **Distinct sources in ledger:** {len(ledger_sources)}",
+        "## Distinct Canonical URL Ledger Summary (Deduplicated)",
+        f"- **Distinct sources in ledger:** {len(ledger_sources)} (read={led_read}, verified_unread={led_unread}, discovery_only={led_disc}, unlabelled={led_unk})",
         f"- **Distinct sources cited in report:** {cited_count}",
-        f"- **Sources with verbatim quotes:** {quoted}",
+        f"- **Ledger sources with harvested verbatim quotes:** {quoted}",
+        f"- **Cited verbatim quotes embedded in report prose:** {prose_quotes_count}",
     ])
     prov_path.parent.mkdir(parents=True, exist_ok=True)
     prov_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -310,6 +326,21 @@ def main(argv: list[str] | None = None) -> int:
     # Write provenance sidecar if requested (strictly AFTER last edit/render!)
     sha = hashlib.sha256(report_path.read_bytes()).hexdigest()
     nbytes = report_path.stat().st_size
+    prose_body, _ = S._split_draft(report_path.read_text(encoding="utf-8"))
+    actual_body_words = len(prose_body.split())
+    prose_quotes_count = len(re.findall(r'["\u201c][^"\u201d]{25,280}["\u201d]\s*\[\d+\]', prose_body))
+    planned_words = 0
+    for pp in plan_paths:
+        if pp.is_file():
+            for _, flds, _ in CP.entries(pp.read_text(encoding="utf-8")):
+                bm = re.match(r"^(\d+)", flds.get("budget", ""))
+                if bm:
+                    planned_words += int(bm.group(1))
+    if planned_words > 0 and actual_body_words > planned_words * 1.30:
+        warnings.append(
+            f"[budget] actual body {actual_body_words}w exceeds frozen plan sum {planned_words}w by "
+            f"+{(actual_body_words / planned_words - 1) * 100:.0f}% (calibrate card budgets honestly in plans/)"
+        )
     if args.write_provenance:
         _write_provenance(
             Path(args.write_provenance),
@@ -320,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
             count_data,
             sources_list,
             cited_count,
+            planned_words,
+            actual_body_words,
+            prose_quotes_count,
             "PASS" if not warnings else "PASS WITH NOTES",
         )
 

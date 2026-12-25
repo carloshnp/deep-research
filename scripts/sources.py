@@ -55,6 +55,9 @@ _SKIP_UNCITED_H2 = (
     "suggested pdfs",
     "suggested",
     "sugest",
+    "leitura",
+    "segunda rodada",
+    "second research pass",
     "fontes",
     "sources",
     "appendix",
@@ -62,6 +65,7 @@ _SKIP_UNCITED_H2 = (
     "apendice",
     "gloss",
 )
+_CITE_RANGE_RE = re.compile(r"\[\d{1,4}\]\s*(?:-|\u2013|\u2014|\bto\b|\ba\b)\s*\[\d{1,4}\]", re.I)
 
 
 def _default_home() -> Path:
@@ -450,6 +454,13 @@ def verify_draft(
 
     cited = _extract_cites(prose, known_ids)
     cited_set = set(cited)
+
+    range_hits = _CITE_RANGE_RE.findall(re.sub(r"`[^`]*`", " ", prose))
+    if range_hits:
+        errors.append(
+            "inclusive citation range(s) drop intermediate IDs from Sources (list explicit IDs like [8], [9]): "
+            + ", ".join(range_hits[:5])
+        )
 
     unknown = sorted(i for i in cited_set if i not in by_id)
     if unknown:

@@ -57,12 +57,15 @@ Run phases in strict order (never freeze section cards before Phase 2 appraisal)
 
 ## Phase Rules (Load Only What the Active Phase Needs)
 
+> **Fast Path (Phases 2 to 4):** Once Phase 1 source packs are on disk, read **ONLY `SKILL.md` and `rules/authoring-contract.md`** (do NOT read `references/`, `templates/`, or `scripts/` unless running an optional add-on).
+
 | Rule File | Load When | Covers |
 |:---|:---|:---|
 | `rules/protocol-and-search.md` | Phases 0 and 1 | protocol, probes, STORM perspectives, disconfirming pass, SIFT, snowballing, packs, execution limits |
-| `rules/appraisal-and-synthesis.md` | Phase 2 | WoE A/B/C, Origin Clusters, Concept/ACH matrices, heterogeneity, anti-vote-counting, KAC, CERQual |
-| `rules/writing-and-citations.md` | Phase 3 | Analytic Section Cards, BLUF, prose rules, basis labels, ledger citations, fact-checking |
-| `rules/verification-and-delivery.md` | Phase 4 | Factual Verifier, Adversarial Reviewer, smallest-file edits, release gate order, provenance sidecar |
+| `rules/authoring-contract.md` | Phases 2, 3, and 4 (Fast Path) | single-read contract: precalc, synthesis matrix, 10-field cards, 6-movement `[!example]` worked cases, callouts, tables, Mermaid, citations, parallel audits, `build_and_gate.py` |
+| `rules/appraisal-and-synthesis.md` | Phase 2 (detailed reference) | WoE A/B/C, Origin Clusters, Concept/ACH matrices, heterogeneity, anti-vote-counting, KAC, CERQual |
+| `rules/writing-and-citations.md` | Phase 3 (detailed reference) | Analytic Section Cards, BLUF, prose rules, basis labels, ledger citations, fact-checking |
+| `rules/verification-and-delivery.md` | Phase 4 (detailed reference) | Factual Verifier, Adversarial Reviewer, smallest-file edits, release gate order, provenance sidecar |
 
 ## References, Templates, and Scripts
 

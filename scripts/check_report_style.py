@@ -63,8 +63,10 @@ PROCESS = [
     ),
     (re.compile(r"\bplan gate\b", re.I), "plan gate (process word)"),
     (re.compile(r"outputs/\.drafts/\S+"), "internal draft path leak"),
-    (re.compile(r"\b(?:source-pack|run root)\b", re.I), "internal pipeline jargon (source-pack/run root)"),
+    (re.compile(r"\b(?:source-pack|run root|pacotes?\s+congelados?|frozen\s+packs?|non-standard\s+(?:source|pack)\s+labels?)\b", re.I), "internal pipeline jargon leak"),
+    (re.compile(r"research/attached/\S+"), "internal research/attached/ file path leak in prose"),
     (re.compile(r"\bcluster\s+`?O\d+`?\b", re.I), "internal Origin Cluster code (cluster O#) leaked into prose"),
+    (re.compile(r"\[\d{1,4}\]\s*(?:-|\bto\b|\ba\b)\s*\[\d{1,4}\]", re.I), "inclusive citation range ([a]-[b] or [a] a [b]): list explicit IDs [a], [b]"),
 ]
 INTERNAL_ID = re.compile(r"\bS\d+\.\d+\b")
 PACK_LABEL_LEAK = re.compile(r"\bT\d+[:\-]S?\d+\b")
