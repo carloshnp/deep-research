@@ -167,9 +167,73 @@ def _write_provenance(
     prov_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _run_section_gate(sec_path: Path, lang: str, ledger_path: Path | None, allow_unread: bool) -> int:
+    """Fast single-subsection gate for Deep-tier parallel section writers."""
+    if not sec_path.is_file():
+        print(f"=== SECTION GATE FAILED: file not found: {sec_path} ===")
+        return 1
+    errors: list[str] = []
+    warnings: list[str] = []
+    # 1. Clean dashes/sci/currency in-place
+    orig = sec_path.read_text(encoding="utf-8")
+    cleaned, _ = PWC.clean(orig, lang)
+    if cleaned != orig:
+        sec_path.write_text(cleaned, encoding="utf-8")
+    # 2. Section style check with inline LINE excerpts
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        CRS.check_section(str(sec_path), lang)
+    raw_lines = sec_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for ln in buf.getvalue().splitlines():
+        if ln.startswith("ERROR line "):
+            m = re.match(r"ERROR line (\d+): (.+)", ln)
+            if m:
+                lno = int(m.group(1))
+                msg = m.group(2)
+                loc = f"{sec_path}:{lno}" if lno > 0 else str(sec_path)
+                excerpt = ""
+                if 1 <= lno <= len(raw_lines):
+                    sn = raw_lines[lno - 1].strip()
+                    excerpt = f"\n      LINE: {sn[:157] + '...' if len(sn) > 160 else sn}"
+                errors.append(f"[style] -> FIX IN {loc}: {msg}{excerpt}")
+            else:
+                errors.append(f"[style] {ln}")
+        elif ln.startswith("WARN "):
+            warnings.append(f"[style] {ln}")
+    # 3. Check citations against ledger (dangling / unread / discovery-only)
+    if ledger_path and ledger_path.is_file():
+        srcs = S.load_ledger(ledger_path).get("sources", [])
+        by_id = {s["id"]: s for s in srcs}
+        known = set(by_id)
+        txt = sec_path.read_text(encoding="utf-8", errors="replace")
+        # Raw numeric [n] citations outside code blocks
+        body_nf = re.sub(r"```.*?```", "", txt, flags=re.S)
+        raw_ids = sorted({int(x) for x in re.findall(r"(?<![\[!])\[(\d{1,4})\](?!\()", body_nf)})
+        for cid in raw_ids:
+            if cid not in known:
+                errors.append(f"[cite] -> FIX IN {sec_path}: dangling citation [{cid}] not in ledger")
+            else:
+                st = (by_id[cid].get("read_status") or "").lower()
+                if st == "discovery-only":
+                    errors.append(f"[cite] -> FIX IN {sec_path}: cited discovery-only source [{cid}]")
+                elif st == "verified_unread" and not allow_unread:
+                    errors.append(f"[cite] -> FIX IN {sec_path}: cited unread source [{cid}] (read_status=verified_unread)")
+    if errors:
+        print(f"=== SECTION GATE FAILED: {len(errors)} ERROR(S) (fix ONLY listed lines; NEVER rewrite whole file) ===")
+        for e in errors[:25]:
+            print(f"  {e}")
+        return 1
+    words = len(re.sub(r"```.*?```", "", sec_path.read_text(encoding="utf-8", errors="replace"), flags=re.S).split())
+    print(f"=== SECTION GATE PASSED — STOP IMMEDIATELY ({sec_path}, {words} words, {len(warnings)} warnings) ===")
+    for w in warnings[:5]:
+        print(f"  {w}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--report", required=True, help="path to assembled report markdown")
+    ap.add_argument("--report", help="path to assembled report markdown (required unless --section is set)")
+    ap.add_argument("--section", help="fast single-subsection gate mode for Deep-tier parallel writers")
     ap.add_argument("--lang", choices=["en", "pt"], default="en")
     ap.add_argument("--ledger", help="path to citation ledger JSON (defaults to research/ledger.json)")
     ap.add_argument("--matrix", help="optional path to research/synthesis-matrix.md for cluster sync")
@@ -188,8 +252,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--followup", help="optional follow-up list fragment placed above Sources for --assemble")
     args = ap.parse_args(argv)
 
-    report_path = Path(args.report)
     ledger_path = S.resolve_ledger_path(args.ledger)
+    if args.section:
+        return _run_section_gate(Path(args.section), args.lang, ledger_path, args.allow_unread)
+    if not args.report:
+        ap.error("--report is required unless --section is specified")
+    report_path = Path(args.report)
     matrix_path = Path(args.matrix) if args.matrix else (Path("research/synthesis-matrix.md") if Path("research/synthesis-matrix.md").is_file() else None)
 
     plan_paths: list[Path] = []
@@ -312,8 +380,17 @@ def main(argv: list[str] | None = None) -> int:
         body_w = len(body_no_fence.split())
         ratio = body_w / plan_sum_words
         if ratio > 1.25:
+            # Show top 3 largest H2 sections so overruns are immediately actionable
+            sec_parts = re.split(r"(?m)^(?=## )", body_no_fence)
+            sec_sizes = []
+            for sp in sec_parts:
+                if sp.startswith("## "):
+                    hdr = sp.splitlines()[0].strip()[:36]
+                    sec_sizes.append((len(sp.split()), hdr))
+            sec_sizes.sort(reverse=True)
+            top3 = ", ".join(f"{h!r}({w}w)" for w, h in sec_sizes[:3])
             warnings.append(
-                f"[budget] body prose is {body_w}w vs frozen plan sum {plan_sum_words}w ({ratio:.2f}x > 1.25x): tighten verbose prose or reconcile plan budgets"
+                f"[budget] body prose is {body_w}w vs frozen plan sum {plan_sum_words}w ({ratio:.2f}x > 1.25x); largest: {top3}"
             )
         elif ratio < 0.70:
             warnings.append(

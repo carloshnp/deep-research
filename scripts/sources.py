@@ -40,7 +40,8 @@ SCHEMA_VERSION = 1
 
 # Citation marker [n] in prose, excluding array indices (a[0]), markdown links ([1](url)),
 # and reference-style definitions ([1]: url).
-_CITE_RE = re.compile(r"(?<![A-Za-z0-9_])\[(\d{1,4})\](?![(:])")
+_CITE_RE = re.compile(r"(?<![A-Za-z0-9_])\[(\d{1,4})\](?!\()(?!(?::\s*https?://))")
+_REF_DEF_LINE_RE = re.compile(r"(?m)^\s*\[\d{1,4}\]:\s+\S+.*$")
 _SOURCES_HEADER_RE = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:sources|fontes):?(?:\*\*)?\s*$", re.IGNORECASE
 )
@@ -321,6 +322,14 @@ def attach_quote(path: Path, source_id: int, quote: str, evidence: str) -> dict[
     return entry
 
 
+def _clean_bib_dashes(title: str | None) -> str:
+    if not title:
+        return ""
+    out = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1-\2", title)
+    out = out.replace("\u2013", " - ").replace("\u2014", " - ")
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
 def render_sources(
     sources: list[dict[str, Any]],
     style: str = "markdown",
@@ -334,7 +343,7 @@ def render_sources(
     if style == "bibtex":
         for s in picked:
             key = f"source{s['id']}"
-            title = s.get("title") or s["url"]
+            title = _clean_bib_dashes(s.get("title")) or s["url"]
             lines.append(
                 "@misc{%s,\n  title = {%s},\n  howpublished = {\\url{%s}},\n  note = {Accessed %s}\n}"
                 % (key, title, s["url"], s.get("accessed", ""))
@@ -342,7 +351,7 @@ def render_sources(
         return "\n".join(lines)
     if style == "footnotes":
         for s in picked:
-            title = s.get("title")
+            title = _clean_bib_dashes(s.get("title"))
             suffix = f" - {title}" if title else ""
             lines.append(f"[^{s['id']}]: {s['url']}{suffix}")
         return "\n".join(lines)
@@ -351,7 +360,7 @@ def render_sources(
     if style != "plain":
         lines.append("")
     for s in picked:
-        title = s.get("title")
+        title = _clean_bib_dashes(s.get("title"))
         suffix = f" - {title}" if title else ""
         lines.append(f"[{s['id']}] {s['url']}{suffix}")
         if style == "evidence":
@@ -407,8 +416,9 @@ def _strip_sources_block(text: str) -> str:
 
 
 def _extract_cites(text: str, known_ids: set[int]) -> list[int]:
-    """Extract citation IDs, ignoring inline code spans and 4-digit years not in ledger."""
-    cleaned = re.sub(r"`[^`]*`", " ", text)
+    """Extract citation IDs, ignoring inline code spans, ref-link defs, and 4-digit years not in ledger."""
+    cleaned = _REF_DEF_LINE_RE.sub(" ", text)
+    cleaned = re.sub(r"`[^`]*`", " ", cleaned)
     out: list[int] = []
     for m in _CITE_RE.finditer(cleaned):
         val = int(m.group(1))

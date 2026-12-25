@@ -35,7 +35,7 @@ PARA_MAX_WORDS = 180
 SENT_WARN_WORDS = 40
 SENT_HARD_WORDS = 55
 MAX_WARN_SENTS = 12
-LONG_SECTION_WORDS = 1100
+LONG_SECTION_WORDS = 850
 BULLETS_MIN, BULLETS_PER_1000 = 12, 25
 STATUS_WINDOW = 1200
 EM = "\u2014"
@@ -63,7 +63,7 @@ PROCESS = [
     ),
     (re.compile(r"\bplan gate\b", re.I), "plan gate (process word)"),
     (re.compile(r"outputs/\.drafts/\S+"), "internal draft path leak"),
-    (re.compile(r"\b(?:source-pack|run root|pacotes?\s+congelados?|frozen\s+packs?|non-standard\s+(?:source|pack)\s+labels?|evidence\s+freeze|pack\s+summary|task\s+brief)\b", re.I), "internal pipeline jargon leak"),
+    (re.compile(r"\b(?:source-pack|run root|pacotes?\s+congelados?|frozen\s+packs?|non-standard\s+(?:source|pack)\s+labels?|evidence\s+freeze|pack\s+summary|task\s+brief|protocol\.md|primary\s+ledger)\b", re.I), "internal pipeline jargon leak"),
     (re.compile(r"research/attached/\S+"), "internal research/attached/ file path leak in prose"),
     (re.compile(r"\bcluster\s+`?O\d+`?\b", re.I), "internal Origin Cluster code (cluster O#) leaked into prose"),
     (re.compile(r"\[\d{1,4}\]\s*(?:-|\bto\b|\ba\b)\s*\[\d{1,4}\]", re.I), "inclusive citation range ([a]-[b] or [a] a [b]): list explicit IDs [a], [b]"),
@@ -285,8 +285,9 @@ def check_tables_and_sections(lines):
             sec_has_child_h3 = False
             continue
         if ln.startswith("#### "):
-            if last_heading_level == 2:
-                errs.append((i, "skipped heading level (#### directly under ##): use ### under ## and #### only under ###"))
+            if last_heading_level in (1, 2):
+                parent_lbl = "#" if last_heading_level == 1 else "##"
+                errs.append((i, f"skipped heading level (#### directly under {parent_lbl}): use ## under #, ### under ##, and #### only under ###"))
             sec_has_h4 = True
             last_heading_level = 4
         sec_words += len(ln.split())
@@ -489,13 +490,20 @@ def check(path, lang, require_worked_case=False):
     warnings.extend(t_warns)
     errors.extend(check_callouts_and_worked_cases(raw_body, require_worked_case=require_worked_case))
 
+    num_tok_re = re.compile(r"\b\d+(?:[.,]\d+)?%?(?:x|k|M|B)?\b")
     for i, ln in lines:
         s = ln.strip()
-        if not s or s.startswith(("#", "|", "<", "!", ">")) or BULLET.match(ln):
+        if not s or s.startswith(("#", "|", "<", "!", ">", "$$")) or BULLET.match(ln):
             continue
         words = len(s.split())
         if words > PARA_MAX_WORDS:
             errors.append((i, f"paragraph of {words} words: split it (limit {PARA_MAX_WORDS})"))
+        clean_num = re.sub(r"\b(?:19|20)\d{2}\b", "", re.sub(r"\[\d+\]", "", s))
+        n_nums = len(num_tok_re.findall(clean_num))
+        if n_nums >= 18:
+            errors.append((i, f"numeric-tuple prose wall ({n_nums} numbers in one paragraph): move into a compact Markdown table or bullet list"))
+        elif n_nums >= 14:
+            warnings.append((i, f"dense numeric paragraph ({n_nums} numbers): consider a compact table or bullet list"))
 
     warn_sent_hits = []
     for i, n in sentences(lines):
@@ -529,6 +537,95 @@ def check(path, lang, require_worked_case=False):
         print(f"WARN line {i}: {msg}")
     if len(warnings) > 20:
         print(f"WARN ... ({len(warnings) - 20} more warnings omitted)")
+    print(f"-- {len(errors)} errors, {len(warnings)} warnings, {prose_words} prose words --")
+    return 1 if errors else 0
+
+
+def check_section(path, lang):
+    """Fast single-subsection gate for Deep-tier parallel writers (no opening STATUS or ## Sources required)."""
+    with open(path, encoding="utf-8") as fh:
+        raw = fh.read()
+    lines, mermaid_blocks, raw_body = parse_body_and_mermaid(raw)
+    errors, warnings = [], []
+    backtick_curr_count = 0
+    num_tok_re = re.compile(r"\b\d+(?:[.,]\d+)?%?(?:x|k|M|B)?\b")
+    for i, ln in lines:
+        for pat, name in PROCESS:
+            if pat.search(ln):
+                errors.append((i, f"process note: {name}"))
+        m_id = INTERNAL_ID.search(ln)
+        if m_id:
+            errors.append((i, f"internal section ID: {m_id.group(0)}"))
+        m_pk = PACK_LABEL_LEAK.search(ln)
+        if m_pk:
+            errors.append((i, f"leaked pack label: {m_pk.group(0)} (cite ledger [n] instead)"))
+        m_lbl = LABELS[lang].match(ln)
+        if m_lbl:
+            lbl = m_lbl.group(1) or m_lbl.group(2)
+            errors.append((i, f"label line: {lbl}: (write natural prose without form labels)"))
+        if EM in ln or EN in ln:
+            errors.append((i, "em or en dash in prose: run scripts/post_write_cleanup.py"))
+        if " -- " in ln and not ln.lstrip().startswith("|"):
+            errors.append((i, "ASCII ' -- ' dash workaround in prose: use comma, colon, or parentheses"))
+        m_fil = FILLERS[lang].search(ln)
+        if m_fil:
+            hit_f = m_fil.group(1) or m_fil.group(2)
+            errors.append((i, f"filler opener/rider ({hit_f!r}): delete and state the point directly"))
+        if DUP_CALLOUT_BADGE.match(ln):
+            errors.append((i, "redundant callout prefix (e.g. '[!example] Exemplo:'): write descriptive title only"))
+        if COLLAPSED_CALLOUT.match(ln):
+            errors.append((i, "collapsed callout ('[!type]-'): keep callouts expanded"))
+        if SINGLE_LINE_DISPLAY.match(ln):
+            errors.append((i, "single-line $$...$$ display math: put $$ on its own opening/closing lines"))
+        backtick_curr_count += len(BACKTICK_CURRENCY.findall(ln))
+        no_code = re.sub(r"`[^`]*`", "", ln)
+        if RAW_CURRENCY.search(no_code):
+            errors.append((i, "raw currency '$' (R$/US$) collides with LaTeX math: write ISO BRL/USD"))
+        no_disp = no_code.replace("$$", "")
+        if no_disp.count("$") % 2 == 1:
+            errors.append((i, "unbalanced inline '$' math delimiter on line"))
+        if lang == "pt" and PT_COMMA_MATH.search(no_code):
+            errors.append((i, "unbraced PT decimal comma in math ($2,7$): write $2{,}7$"))
+        m_nl = NUMBERED_LATEX.search(no_code)
+        if m_nl:
+            errors.append((i, f"numbered LaTeX environment \\begin{{{m_nl.group(1)}}}: use starred {m_nl.group(1)}*"))
+        s_ln = ln.strip()
+        if s_ln and not s_ln.startswith(("#", "|", ">", "-", "*", "$$")) and not re.match(r"^\d+\.\s", s_ln):
+            clean_num = re.sub(r"\b(?:19|20)\d{2}\b", "", re.sub(r"\[\d+\]", "", s_ln))
+            n_nums = len(num_tok_re.findall(clean_num))
+            if n_nums >= 18:
+                errors.append((i, f"numeric-tuple prose wall ({n_nums} numbers in one paragraph): move into a compact Markdown table or bullet list"))
+    if backtick_curr_count > 3:
+        errors.append((0, f"backtick currency spam ({backtick_curr_count} occurrences): write plain ISO BRL/USD"))
+    errors.extend(check_mermaid_blocks(mermaid_blocks))
+    errors.extend(check_align_blocks(lines))
+    t_errs, t_warns = check_tables_and_sections(lines)
+    errors.extend(t_errs)
+    warnings.extend(t_warns)
+    errors.extend(check_callouts_and_worked_cases(raw_body, require_worked_case=False))
+    for i, ln in lines:
+        s = ln.strip()
+        if not s or s.startswith(("#", "|", "<", "!", ">", "$$")) or BULLET.match(ln):
+            continue
+        words = len(s.split())
+        if words > PARA_MAX_WORDS:
+            errors.append((i, f"paragraph of {words} words: split it (limit {PARA_MAX_WORDS})"))
+    warn_hits = []
+    for i, n in sentences(lines):
+        if n > SENT_HARD_WORDS:
+            errors.append((i, f"run-on sentence of {n} words (hard limit {SENT_HARD_WORDS}): split at connective"))
+        elif n > SENT_WARN_WORDS:
+            warn_hits.append((i, n))
+            warnings.append((i, f"sentence of {n} words (warn above {SENT_WARN_WORDS})"))
+    if len(warn_hits) > 4:
+        lines_preview = ", ".join(f"L{ln}({w}w)" for ln, w in warn_hits[:20])
+        errors.append((0, f"too many long sentences in subsection ({len(warn_hits)} > 4): split {lines_preview}"))
+    prose_words = sum(len(ln.split()) for _, ln in lines)
+    print(f"== {path} (section) ==")
+    for i, msg in sorted(errors):
+        print(f"ERROR line {i}: {msg}")
+    for i, msg in sorted(warnings)[:10]:
+        print(f"WARN line {i}: {msg}")
     print(f"-- {len(errors)} errors, {len(warnings)} warnings, {prose_words} prose words --")
     return 1 if errors else 0
 
