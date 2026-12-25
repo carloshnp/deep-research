@@ -3,8 +3,10 @@
 
 Fails when a subsection card is missing a field, carries an empty or placeholder
 value, states a budget outside the tier band, uses an uncalibrated confidence
-rating, carries legacy pedagogical fields, lacks any substantive rebuttal across
-the plan, or lacks any substantive worked_case in comparative mode.
+rating (or omits a falsifier/assumption cue), cites raw pack labels (T1:S2)
+instead of ledger IDs, repeats a duplicate output file path across cards, carries
+legacy pedagogical fields, lacks any substantive rebuttal across the plan, or
+lacks any substantive worked_case in comparative mode.
 
 Usage:
     python3 check_plan.py [--tier standard|deep] [--mode scoping|comparative|causal|mlr]
@@ -19,7 +21,7 @@ FIELDS = [
     ("question", "one analytical question this subsection answers"),
     ("claim", "qualified verdict or finding sentence, bottom line up front"),
     ("warrant", "causal mechanism or analytical bridge linking evidence to claim"),
-    ("evidence", "independent ledger/pack IDs, voices, WoE ratings, exact numbers"),
+    ("evidence", "independent ledger IDs, voices, WoE ratings, exact numbers"),
     ("rebuttal", "strongest counter-evidence/limit, or 'none: <reason>'"),
     ("confidence", "high/moderate/low (or alta/moderada/baixa) + CERQual rationale and falsifier"),
     ("worked_case", "concrete dated instantiation/calculation, or 'none: <reason>'"),
@@ -31,19 +33,37 @@ FIELDS = [
 LEGACY_FIELDS = {"reader", "entry", "point", "chain", "principle", "instance", "limit", "source"}
 
 TIER_BUDGETS = {
-    "standard": (150, 900),
+    "standard": (150, 1200),
     "deep": (250, 1200),
 }
 
 PLACEHOLDER = re.compile(r"^\s*(tbd|todo|n/a|\.\.\.|\u2026|<[^>]*>|x+)\s*$", re.I)
-CARD_HEAD = re.compile(r"^###\s+(\S+)")
+CARD_HEAD = re.compile(r"^###\s+(.+?)\s*$")
 FIELD_LINE = re.compile(r"^\s*[-*]\s*\*\*([a-z_ ]+?):?\*\*\s*:?\s*(.*)$", re.I)
 CONFIDENCE_RE = re.compile(
     r"^(high|moderate|low|alta|moderada|baixa)\b[\s:;,\(\-]*(.+)$",
     re.I,
 )
+FALSIFIER_CUE_RE = re.compile(
+    r"\b(falsif|falsead|falseavel|false[áa]vel|overturn|invert|flip|refut|revers|mudar|"
+    r"derrub|signpost|sinal|assump|premiss|hip[óo]tese|se\s+nov|if\s+new|if\s+future|caso\s+)\w*",
+    re.I,
+)
+RAW_PACK_LABEL_RE = re.compile(r"\bT\d+[:\-]S\d+\b")
 NONE_PREFIX = re.compile(r"^(none|nenhum|nenhuma)\b", re.I)
 NONE_WITH_REASON = re.compile(r"^(none|nenhum|nenhuma)\s*:\s*(\S.+)$", re.I)
+
+
+def _extract_card_id(heading_rest: str) -> str | None:
+    """Match '1.1 Title', 'S1.1 Title', or 'Section 1: Title' / 'Seção 2: Title'."""
+    tokens = heading_rest.split()
+    if not tokens:
+        return None
+    if re.search(r"\d", tokens[0]):
+        return tokens[0].rstrip(":")
+    if len(tokens) >= 2 and re.search(r"\d", tokens[1]):
+        return f"{tokens[0]} {tokens[1].rstrip(':')}"
+    return None
 
 
 def entries(text):
@@ -57,11 +77,13 @@ def entries(text):
         if in_fence:
             continue
         m = CARD_HEAD.match(line)
-        if m and re.search(r"\d", m.group(1)):
-            if cur:
-                yield cur, fields, start
-            cur, fields, start = m.group(1).rstrip(":"), {}, i
-            continue
+        if m:
+            cid = _extract_card_id(m.group(1))
+            if cid:
+                if cur:
+                    yield cur, fields, start
+                cur, fields, start = cid, {}, i
+                continue
         if cur:
             f = FIELD_LINE.match(line)
             if f:
@@ -75,7 +97,7 @@ def is_none_value(val):
     return bool(NONE_PREFIX.match(val.strip()))
 
 
-def check_file(path, budget_min, budget_max):
+def check_file(path, budget_min, budget_max, seen_files):
     text = open(path, encoding="utf-8").read()
     found = list(entries(text))
     problems = []
@@ -123,6 +145,13 @@ def check_file(path, budget_min, budget_max):
                         f"{path}:{line} card {cid}: budget {m.group(1)} outside "
                         f"{budget_min} to {budget_max}"
                     )
+            elif key == "evidence":
+                raw_hits = sorted(set(RAW_PACK_LABEL_RE.findall(val)))
+                if raw_hits:
+                    problems.append(
+                        f"{path}:{line} card {cid}: raw pack label(s) {raw_hits} in evidence; "
+                        "cite mapped ledger IDs [n] instead of local pack labels"
+                    )
             elif key == "confidence":
                 cm = CONFIDENCE_RE.match(val)
                 if not cm or len(cm.group(2).strip().split()) < 3:
@@ -131,6 +160,20 @@ def check_file(path, budget_min, budget_max):
                         "high/moderate/low (or alta/moderada/baixa) followed by a CERQual "
                         f"rationale (got {val!r})"
                     )
+                elif not FALSIFIER_CUE_RE.search(cm.group(2)):
+                    problems.append(
+                        f"{path}:{line} card {cid}: confidence missing key assumption or "
+                        f"falsifier cue (got {val!r})"
+                    )
+            elif key == "file":
+                norm_f = val.strip().strip("`")
+                if norm_f in seen_files:
+                    problems.append(
+                        f"{path}:{line} card {cid}: duplicate file target {norm_f!r} "
+                        f"(already owned by {seen_files[norm_f]})"
+                    )
+                else:
+                    seen_files[norm_f] = f"{path}:{cid}"
             elif key == "rebuttal":
                 if is_none_value(val):
                     if not NONE_WITH_REASON.match(val):
@@ -180,10 +223,11 @@ def main(argv=None):
     total_rebuttals = 0
     total_worked_cases = 0
     all_problems = []
+    seen_files = {}
 
     for path in args.plans:
         try:
-            found, problems, rebuttals, worked = check_file(path, budget_min, budget_max)
+            found, problems, rebuttals, worked = check_file(path, budget_min, budget_max, seen_files)
         except OSError as exc:
             all_problems.append(f"{path}: cannot read: {exc}")
             continue

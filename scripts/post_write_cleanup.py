@@ -11,7 +11,7 @@ English (default):
     en dash after "between"         the word "and" (between 3 and 5)
     other en dash in running text   comma and space
     other en dash in a table cell   removed, as for the em dash
-    scientific notation in math     3.77e-04 becomes 3.77 \\times 10^{-4}
+    scientific notation in math     3.77e-04 or 3e-04 becomes 3.77 \\times 10^{-4}
 
 Brazilian Portuguese (--lang pt):
     en dash between two numbers     the range word " a " (3 a 5)
@@ -19,11 +19,9 @@ Brazilian Portuguese (--lang pt):
     other en dash                   the range word " a "
     scientific notation in math     3{,}77 \\times 10^{-4}
 
-Limits: only decimal mantissas convert (3.77e-04 does; 3e-04 does not), and
-only inside math spans. Lines inside fenced code blocks are never changed.
-A line that holds a dash is re-spaced: runs of two or more spaces collapse to
-one. Every other line is written back byte for byte. --check prints the counts
-and writes nothing. Exit: 0 on success, 2 on usage error.
+Lines inside fenced code blocks and lines inside the trailing ## Sources / ## Fontes
+block are never modified. --check prints the counts and writes nothing.
+Exit: 0 on success, 2 on usage error.
 """
 
 import re
@@ -33,12 +31,16 @@ EM = "\u2014"
 EN = "\u2013"
 RANGE_WORD = {"en": " to ", "pt": " a "}
 FENCE = re.compile(r"^\s*(```|~~~)")
+SOURCES_HEADER = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:sources|fontes):?(?:\*\*)?\s*$",
+    re.I,
+)
 RANGE_EN = re.compile(r"(?<=[0-9%])\s*" + EN + r"\s*(?=[0-9A-Za-z])|(?<=[A-Za-z])\s*" + EN + r"\s*(?=[0-9])")
 EM_RUN = re.compile(r"\s*" + EM + r"\s*")
 EN_RUN = re.compile(r"\s*" + EN + r"\s*")
 EM_LEAD = re.compile(r"^(\s*(?:[-*+]|\d+\.)?\s*)" + EM + r"\s*")
 MATH = re.compile(r"\$\$.+?\$\$|\$[^$\n]+?\$")
-SCI = re.compile(r"(?<![\w.])(\d+\.\d+)e([+-]?)(\d+)(?!\w)")
+SCI = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)e([+-]?)(\d+)(?!\w)")
 CURRENCY = re.compile(r"(?<!\\)(?:US|R)\$\s*\d")
 
 
@@ -46,7 +48,7 @@ def sci_value(match, lang):
     mantissa, sign = match.group(1), match.group(2)
     digits = match.group(3).lstrip("0") or "0"
     exponent = "0" if digits == "0" else ("-" if sign == "-" else "") + digits
-    if lang == "pt":
+    if lang == "pt" and "." in mantissa:
         mantissa = mantissa.replace(".", "{,}")
     return f"{mantissa} \\times 10^{{{exponent}}}"
 
@@ -65,7 +67,6 @@ def count_sci(line):
     return sum(len(SCI.findall(span.group(0))) for span in MATH.finditer(line))
 
 
-# A number, optionally followed by a % sign or a short unit, right before the dash.
 BETWEEN = {
     "en": re.compile(r"\bbetween\s+[0-9][0-9.,]*\s*(?:%|\u00b0\s*[CFK]|[A-Za-z]{1,3})?$", re.IGNORECASE),
     "pt": re.compile(r"\bentre\s+[0-9][0-9.,]*\s*(?:%|\u00b0\s*[CFK]|[A-Za-z]{1,3})?$", re.IGNORECASE),
@@ -74,7 +75,6 @@ JOIN_WORD = {"en": " and ", "pt": " e "}
 
 
 def range_word(m, lang):
-    # A range after "between" (English) or "entre" (Portuguese) joins with "and" or "e".
     if m.string[m.end():m.end() + 1].isalnum() and BETWEEN[lang].search(m.string[:m.start()]):
         return JOIN_WORD[lang]
     return RANGE_WORD[lang]
@@ -108,10 +108,27 @@ def tidy(body):
     return lead + rest
 
 
+def _sources_cutoff(lines):
+    idx = len(lines)
+    in_fence = False
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            in_fence = not in_fence
+            continue
+        if not in_fence and SOURCES_HEADER.match(line):
+            idx = i
+    return idx
+
+
 def clean(text, lang):
     stats = {"changed": 0, "sci": 0}
+    lines = text.split("\n")
+    cutoff = _sources_cutoff(lines)
     out, in_fence = [], False
-    for line in text.split("\n"):
+    for idx, line in enumerate(lines):
+        if idx >= cutoff:
+            out.append(line)
+            continue
         cr = "\r" if line.endswith("\r") else ""
         body = line[: len(line) - len(cr)]
         if FENCE.match(body):
@@ -136,11 +153,27 @@ def clean(text, lang):
 
 
 def counts(text):
+    lines = text.split("\n")
+    cutoff = _sources_cutoff(lines)
+    em = en = inline_dollars = currency = 0
+    in_fence = False
+    for line in lines[:cutoff]:
+        if FENCE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        em += line.count(EM)
+        en += line.count(EN)
+        no_code = re.sub(r"`[^`]*`", "", line)
+        currency += len(CURRENCY.findall(no_code))
+        no_curr = CURRENCY.sub("", no_code)
+        inline_dollars += no_curr.count("$") - 2 * no_curr.count("$$")
     return {
-        "em": text.count(EM),
-        "en": text.count(EN),
-        "inline_dollars": text.count("$") - 2 * text.count("$$"),
-        "currency": len(CURRENCY.findall(text)),
+        "em": em,
+        "en": en,
+        "inline_dollars": inline_dollars,
+        "currency": currency,
     }
 
 
@@ -181,7 +214,7 @@ def main(argv):
         if after["inline_dollars"] % 2:
             print("  WARN: inline dollar count is odd, so math may be unbalanced")
         if after["currency"]:
-            print(f"  WARN: {after['currency']} sign(s) like R$ 5 or US$ 5; if it is not math, write the dollar sign as &#36;")
+            print(f"  WARN: {after['currency']} sign(s) like R$ 5 or US$ 5; write BRL/USD or escape as R\\$/&#36;")
         if check:
             print("  --check: nothing written")
         elif new != text:

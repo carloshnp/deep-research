@@ -35,11 +35,11 @@ sources disagree, cite both readings with their own ids and quotes, and say
 which you weight and why. One source is reporting; two independent sources are
 corroboration.
 
-④ **Verify with the evidence gate and render the evidence block:**
+④ **Render the evidence block and verify with the evidence gate:**
 
 ```bash
-python "$S" verify report.md --evidence --min-coverage 0.5
 python "$S" render --style evidence --replace-in report.md
+python "$S" verify report.md --evidence --min-coverage 0.5
 ```
 
 `--evidence` fails the draft if any cited source has no attached quote. The

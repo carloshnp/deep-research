@@ -70,7 +70,7 @@ Run phases in strict order (never freeze section cards before Phase 2 appraisal)
 - **Execution and Style (`references/`):** `retrieval-and-channels.md`, `scholarly-metadata-apis.md`, `subagent-orchestration.md`, `writing-contract-en.md`, `report-prose-style-pt.md`, `math-and-latex-style.md`, `fact-checking.md`, `post-write-cleanup.md`, `report-assembly.md`, `report-gates.md`.
 - **Optional Add-ons (`references/addons/`):** `delivery-variants.md` (companion code/scaffold artifact, queued second pass, relocation, live repo patch), `llm-wiki-ingestion.md` (research-backed LLM wiki ingestion).
 - **Templates (`templates/`):** `template-protocol.md`, `template-synthesis-matrix.md`, `template-analytic-card.md`, `template-scout-brief.md`, `template-briefing.md`, `template-briefing-wave.md`.
-- **Scripts (`scripts/`):** `check_plan.py` (10-field Analytic Card gate), `check_report_style.py` (EN/PT report gate), `sources.py` (citation ledger + verbatim evidence mode), `build_ledger_from_packs.py`, `count_sources.py`, `post_write_cleanup.py`, `test_gates.py` (skill maintenance self-tests).
+- **Scripts (`scripts/`):** `check_packs.py` (Phase 1 pack gate), `check_plan.py` (10-field Analytic Card gate), `check_report_style.py` (EN/PT report + math/currency/Mermaid gate), `sources.py` (citation ledger + read-status/cluster/quote verification), `build_ledger_from_packs.py`, `count_sources.py`, `post_write_cleanup.py`, `build_and_gate.py` (one-shot Phase 4 assembly, release gates, and SHA-256 provenance), `test_gates.py` (skill maintenance self-tests).
 
 ## Maintenance
 

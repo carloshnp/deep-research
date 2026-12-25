@@ -399,15 +399,61 @@ class TestSkillIntegrity(unittest.TestCase):
 
     def test_all_cli_help_flags_work(self):
         for script in [
+            "check_packs.py",
             "check_plan.py",
             "check_report_style.py",
             "count_sources.py",
             "build_ledger_from_packs.py",
             "sources.py",
             "post_write_cleanup.py",
+            "build_and_gate.py",
         ]:
             r = run_script(script, "--help")
             self.assertEqual(r.returncode, 0, f"{script} --help failed: {r.stderr}")
+
+    def test_v2_metadata_read_status_currency_and_unified_gate(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "research").mkdir()
+            (root / "plans").mkdir()
+            (root / "outputs").mkdir()
+            pack = root / "research/T1-demo.md"
+            pack.write_text(
+                "| ID | Title | URL | Date | Voice | Cluster | Read Status |\n"
+                "|:---|:---|:---|:---|:---|:---|:---|\n"
+                "| S1 | Alpha \\| Study | https://en.wikipedia.org/wiki/Foo_(bar) | 2026-01 | formal | O1 | (read) |\n"
+                "| S2 | Unread Item | https://example.org/unread | 2026-02 | grey-official | O1 | (URL verified, not read in full) |\n",
+                encoding="utf-8",
+            )
+            rc_pk = run_script("check_packs.py", str(pack))
+            self.assertEqual(rc_pk.returncode, 0, rc_pk.stdout + rc_pk.stderr)
+            led = root / "research/ledger.json"
+            rc_bl = run_script("build_ledger_from_packs.py", "--ledger", str(led), str(pack))
+            self.assertEqual(rc_bl.returncode, 0, rc_bl.stdout + rc_bl.stderr)
+            srcs = json.loads(led.read_text(encoding="utf-8"))["sources"]
+            self.assertEqual(srcs[0]["title"], "Alpha | Study")
+            self.assertEqual(srcs[0]["url"], "https://en.wikipedia.org/wiki/Foo_(bar)")
+            self.assertEqual(srcs[0]["read_status"], "read")
+            self.assertEqual(srcs[1]["read_status"], "verified_unread")
+
+            plan = root / "plans/sections.md"
+            plan.write_text(VALID_CARD, encoding="utf-8")
+            rep = root / "outputs/demo.md"
+            rep.write_text(
+                "# Demo Report\n\nAll verification checks ran in [2026] on array a[0].\n\n"
+                "## 1. Finding\n\nAlpha confirms the gain [1]. Confidence is high.\n",
+                encoding="utf-8",
+            )
+            prov = root / "outputs/demo.provenance.md"
+            rc_bg = run_script(
+                "build_and_gate.py",
+                "--report", str(rep), "--lang", "en", "--tier", "standard", "--mode", "comparative",
+                "--ledger", str(led), "--packs", str(pack), "--plans", str(plan),
+                "--write-provenance", str(prov),
+            )
+            self.assertEqual(rc_bg.returncode, 0, rc_bg.stdout + rc_bg.stderr)
+            self.assertTrue(prov.is_file())
+            self.assertIn("ALL GATES PASSED", rc_bg.stdout)
 
 
 if __name__ == "__main__":

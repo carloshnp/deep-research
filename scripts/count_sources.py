@@ -3,12 +3,13 @@
 
 Each pack carries a markdown source table whose rows have a URL (bare URL,
 angle-bracket URL, or markdown link [title](url)) and a read-status label.
-Prints rows, distinct URLs, read-status split, and distinct origin clusters
-(when Origin Cluster IDs such as O1, O2 appear in the table).
+Ignores non-source data tables (rows without URLs). Prints rows, distinct URLs,
+read-status split, and distinct origin clusters (from pack tables and optionally
+from Phase 2 synthesis-matrix.md).
 
 Usage:
     python3 count_sources.py research/T*.md
-    python3 count_sources.py --json research/T*.md
+    python3 count_sources.py --json [--matrix research/synthesis-matrix.md] research/T*.md
 
 Exit: 0 on success, 2 on usage error. This is a measurement, not a gate.
 """
@@ -16,23 +17,40 @@ import glob
 import json
 import re
 import sys
+from pathlib import Path
 
-MD_LINK = re.compile(r"\[[^\]]*\]\((https?://[^\s)]+)\)", re.I)
-BARE_URL = re.compile(r"<?(https?://[^\s>|`'\"]+(?<!\)))>?", re.I)
+MD_LINK = re.compile(r"\[[^\]]*\]\((https?://(?:[^()\s]|\([^()]*\))+)\)", re.I)
+BARE_URL = re.compile(r"<?(https?://[^\s>|`'\"]+)>?", re.I)
 SEP = re.compile(r"^[:\-\s]+$")
-HEADER = re.compile(r"^(?:read[\s\-_]*status|status de leitura)\b", re.I)
-CLUSTER = re.compile(r"^O\d+$")
-TRAIL = ".,;:)]"
+CLUSTER = re.compile(r"\bO\d+\b")
+TRAIL = ".,;:]"
+
+
+def split_md_row(line):
+    inner = line.strip()
+    if inner.startswith("|"):
+        inner = inner[1:]
+    if inner.endswith("|") and not inner.endswith("\\|"):
+        inner = inner[:-1]
+    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", inner)]
 
 
 def extract_url(cell):
-    """Extract a URL from a bare URL, <url>, or markdown link cell."""
+    """Extract a URL from a bare URL, <url>, or markdown link cell (preserving balanced parens)."""
     m = MD_LINK.search(cell)
     if m:
-        return m.group(1).rstrip(TRAIL)
+        url = m.group(1).strip()
+        while url and url[-1] in TRAIL:
+            url = url[:-1]
+        return url
     m = BARE_URL.search(cell)
     if m:
-        return m.group(1).rstrip(TRAIL)
+        url = m.group(1).strip()
+        while url and url[-1] in TRAIL:
+            url = url[:-1]
+        while url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1]
+        return url
     return ""
 
 
@@ -41,7 +59,7 @@ def classify(cell):
     s = cell.strip().strip("()[]*_`").strip().lower()
     if not s:
         return "unknown"
-    if ("verified" in s and "not read" in s) or ("verificad" in s and "n\u00e3o lid" in s) or ("verificad" in s and "nao lid" in s):
+    if ("verified" in s and "not read" in s) or ("verificad" in s and ("não lid" in s or "nao lid" in s)):
         return "verified_unread"
     if s.startswith(("discovery", "descoberta", "somente descoberta")):
         return "discovery"
@@ -51,7 +69,7 @@ def classify(cell):
 
 
 def rows_in(path):
-    """Yield (url, status, cluster) for every source-table row in one file."""
+    """Yield (url, status, clusters_list) for every source-table row carrying a URL."""
     in_fence = False
     for line in open(path, encoding="utf-8", errors="replace"):
         if line.lstrip().startswith(("```", "~~~")):
@@ -59,8 +77,8 @@ def rows_in(path):
             continue
         if in_fence or not line.lstrip().startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 3:
+        cells = split_md_row(line)
+        if len(cells) < 2:
             continue
         if all(SEP.match(c) or not c for c in cells):
             continue
@@ -70,13 +88,35 @@ def rows_in(path):
             if u:
                 url = u
                 break
+        # Ignore non-source data tables that carry no URL
+        if not url:
+            continue
         status_cell = next((c for c in cells if classify(c) != "unknown"), "")
-        if not url and HEADER.match(status_cell.strip("()[]*_` ")):
+        clusters = []
+        for c in cells:
+            if extract_url(c):
+                continue
+            for cl in CLUSTER.findall(c):
+                if cl not in clusters:
+                    clusters.append(cl)
+        yield url, classify(status_cell), clusters
+
+
+def clusters_in_matrix(matrix_path):
+    found = set()
+    p = Path(matrix_path)
+    if not p.is_file():
+        return found
+    in_fence = False
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
             continue
-        if not url and not status_cell:
+        if in_fence or not line.lstrip().startswith("|"):
             continue
-        cluster = next((c for c in cells if CLUSTER.match(c)), "")
-        yield url, classify(status_cell), cluster
+        for cl in CLUSTER.findall(line):
+            found.add(cl)
+    return found
 
 
 def norm(url):
@@ -91,8 +131,20 @@ def main(argv):
     if any(a in ("-h", "--help") for a in argv[1:]):
         print(__doc__)
         return 0
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    as_json = "--json" in argv
+    as_json = False
+    matrix_path = None
+    args = []
+    it = iter(argv[1:])
+    for a in it:
+        if a == "--json":
+            as_json = True
+        elif a == "--matrix":
+            matrix_path = next(it, None)
+        elif a.startswith("--"):
+            print(f"unknown option: {a}", file=sys.stderr)
+            return 2
+        else:
+            args.append(a)
     if not args:
         print(__doc__)
         return 2
@@ -116,7 +168,7 @@ def main(argv):
         rows += len(triples)
         no_url_total += sum(1 for u, _, _ in triples if not u)
         urls = {norm(u) for u, _, _ in triples if u}
-        clusters = {cl for _, _, cl in triples if cl}
+        clusters = {cl for _, _, cls in triples for cl in cls}
         all_urls |= urls
         all_clusters |= clusters
         counts = {"read": 0, "verified_unread": 0, "discovery": 0, "unknown": 0}
@@ -129,6 +181,9 @@ def main(argv):
             "origin_clusters": len(clusters),
             **counts,
         }
+
+    if matrix_path:
+        all_clusters |= clusters_in_matrix(matrix_path)
 
     result = {
         "files": len(paths),

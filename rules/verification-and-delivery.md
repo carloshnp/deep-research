@@ -25,21 +25,19 @@ Grade findings as `FATAL`, `MAJOR`, or `MINOR`. Fix every `FATAL` (and substanti
 - **Edit the smallest owning file** (subsection fragment, card, or pack) and rebuild; never hand-edit an assembled report alone.
 - **Verify every multi-change fix on disk:** never trust a fixer's summary report. Assert **both** directions per change: presence of the replacement wording AND absence of the removed wording (checking exact target uniqueness before writing). Re-run counts and re-verify pack/ledger IDs after edits.
 
-## Deterministic Release Gate Sequence (Exact Order)
+## Deterministic Release Gate Sequence (One-Shot Unified CLI)
 
-Run these commands in order on the assembled report (`outputs/<slug>.md`) and require exit 0:
+Run the unified release gate on the assembled report (`outputs/<slug>.md`) and require exit 0:
 
-1. **Cleanup dashes and math notation:**
-   `python3 scripts/post_write_cleanup.py outputs/<slug>.md [--lang pt|en]`
-2. **Report style and leakage gate:**
-   `python3 scripts/check_report_style.py outputs/<slug>.md [--lang pt|en]`
-3. **Render Sources block mechanically from ledger (last, after cleanup):**
-   `python3 scripts/sources.py render --cited-in outputs/<slug>.md --replace-in outputs/<slug>.md`
-   (use `--style evidence` in fact-checking mode).
-4. **Verify citations against ledger:**
-   `python3 scripts/sources.py verify outputs/<slug>.md [--evidence --min-coverage 0.5]`
-5. **Recompute final counts and integrity metadata:**
-   `python3 scripts/count_sources.py research/T*.md` and compute final report byte count and `sha256sum outputs/<slug>.md` *after* the last edit.
+```bash
+python3 scripts/build_and_gate.py \
+  --report outputs/<slug>.md --lang <en|pt> \
+  --tier <scout|standard|deep> --mode <scoping|comparative|causal|mlr> \
+  --ledger research/ledger.json --matrix research/synthesis-matrix.md \
+  --write-provenance outputs/<slug>.provenance.md
+```
+
+(Add `--assemble --title "<Report Title>"` for `Deep` subsection assembly, and `--evidence --min-coverage 0.5` in high-stakes fact-checking mode.) `build_and_gate.py` runs in exact order: `check_plan.py` -> optional assembly -> `sources.py sync-clusters` -> `post_write_cleanup.py` -> `sources.py render --replace-in` -> `check_report_style.py` (with error-first `-> FIX IN` routing) -> `sources.py verify` (blocking `discovery-only` and unread citations) -> `count_sources.py` -> exact byte count and SHA-256 `provenance.md`. Fix ONLY the exact `-> FIX IN` lines via targeted edits (never rewrite passing sections) and stop immediately when `ALL GATES PASSED` prints.
 
 Note on section order: because `sources.py render --replace-in` rewrites from `## Sources` to EOF, place `## Suggested PDFs/articles for a possible second research pass` immediately **above** `## Sources` so re-rendering the Sources block stays idempotent and never wipes the follow-up list.
 

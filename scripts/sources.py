@@ -11,21 +11,16 @@ Subcommands
   reset                            start a clean ledger
   add URL [URL ...]                register source(s), print their ids
   ingest FILE|-                    register every url found in JSON tool output
+  sync-clusters MATRIX             sync Origin Cluster IDs (O1, O2...) from synthesis-matrix.md
   quote ID --text T --from FILE|-  attach verbatim supporting evidence to a source
   list                             show the ledger
   render                           render a Sources block
   verify DRAFT                     check a draft's citations against the ledger
 
-Fact-checking is evidence-backed citation: ``quote`` only accepts text that
-literally appears in the fetched page text you point it at, ``verify
---evidence`` requires every cited source to carry at least one such quote, and
-``render --style evidence`` prints the quotes under each source so the reader
-can check the chain themselves.  Claims from model knowledge are declared with
-an ``[unverified]`` marker rather than silently blended in.
-
 Ledger path resolution (first wins):
   --ledger PATH
   $DEEP_RESEARCH_LEDGER
+  ./research/ledger.json (when ./research/ exists in cwd)
   $DEEP_RESEARCH_HOME/citations/ledger.json (default ~/.cache/deep-research/citations/ledger.json)
 """
 
@@ -43,25 +38,33 @@ from typing import Any, Iterable
 
 SCHEMA_VERSION = 1
 
-# A citation marker in prose: [12].  Markdown links ([text](url)) and
-# reference-style labels are excluded by requiring digits only and no
-# following "(" or ":".
-_CITE_RE = re.compile(r"\[(\d{1,4})\](?![(:])")
-_SOURCES_HEADER_RE = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:sources|fontes):?(?:\*\*)?\s*$", re.IGNORECASE)
+# Citation marker [n] in prose, excluding array indices (a[0]), markdown links ([1](url)),
+# and reference-style definitions ([1]: url).
+_CITE_RE = re.compile(r"(?<![A-Za-z0-9_])\[(\d{1,4})\](?![(:])")
+_SOURCES_HEADER_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:sources|fontes):?(?:\*\*)?\s*$", re.IGNORECASE
+)
 _SOURCE_LINE_RE = re.compile(r"^\s*\[(\d{1,4})\]\s*[-–:]?\s*(\S+)")
-_URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>)\]}]+")
+_URL_IN_TEXT_RE = re.compile(r"https?://(?:[^\s\"'<>\]}()]|\([^()\s]*\))+")
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
-# Explicit declaration that a claim comes from model knowledge, not a source.
 _UNVERIFIED_RE = re.compile(r"\[unverified\]", re.IGNORECASE)
+_CLUSTER_TOKEN_RE = re.compile(r"\bO\d+\b")
 
-
-# ---------------------------------------------------------------------------
-# Ledger I/O
-# ---------------------------------------------------------------------------
+_STATUS_RANK = {"unknown": 0, "discovery": 1, "verified_unread": 2, "read": 3}
+_SKIP_UNCITED_H2 = (
+    "suggested pdfs",
+    "suggested",
+    "sugest",
+    "fontes",
+    "sources",
+    "appendix",
+    "apêndice",
+    "apendice",
+    "gloss",
+)
 
 
 def _default_home() -> Path:
-    """Base directory for the ledger: $DEEP_RESEARCH_HOME, else ~/.cache/deep-research."""
     root = os.environ.get("DEEP_RESEARCH_HOME", "").strip()
     return Path(root).expanduser() if root else Path.home() / ".cache" / "deep-research"
 
@@ -72,16 +75,13 @@ def resolve_ledger_path(explicit: str | None = None) -> Path:
     env = os.environ.get("DEEP_RESEARCH_LEDGER", "").strip()
     if env:
         return Path(env).expanduser()
+    local_dir = Path.cwd() / "research"
+    if local_dir.is_dir():
+        return local_dir / "ledger.json"
     return _default_home() / "citations" / "ledger.json"
 
 
 def normalize_url(url: str) -> str:
-    """Canonicalize a URL for ledger identity.
-
-    Strips the fragment and a trailing slash so ``/page``, ``/page/`` and
-    ``/page#section`` are one source.  Query strings are significant and are
-    kept - they usually select different content.
-    """
     u = (url or "").strip()
     if "#" in u:
         u = u.split("#", 1)[0]
@@ -109,14 +109,6 @@ def save_ledger(path: Path, data: dict[str, Any]) -> None:
 
 
 class _LedgerLock:
-    """Best-effort cross-process lock (O_EXCL lockfile, stdlib only).
-
-    Parallel subagents can share one ledger via --ledger; without a lock two
-    concurrent ``add`` calls can assign the same id.  Falls through after the
-    timeout rather than blocking a task forever - a stale lock must never
-    wedge the ledger.
-    """
-
     def __init__(self, path: Path, timeout: float = 5.0) -> None:
         self.lock_path = path.with_suffix(path.suffix + ".lock")
         self.timeout = timeout
@@ -131,7 +123,6 @@ class _LedgerLock:
                 return self
             except FileExistsError:
                 if time.monotonic() >= deadline:
-                    # Assume a stale lock from a crashed run.
                     try:
                         self.lock_path.unlink()
                     except OSError:
@@ -151,11 +142,6 @@ class _LedgerLock:
             pass
 
 
-# ---------------------------------------------------------------------------
-# Core operations
-# ---------------------------------------------------------------------------
-
-
 def _by_url(sources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {s["url"]: s for s in sources}
 
@@ -165,8 +151,12 @@ def add_sources(
     urls: Iterable[str],
     title: str | None = None,
     accessed: str | None = None,
+    read_status: str | None = None,
+    voice: str | None = None,
+    date: str | None = None,
+    origin_cluster: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Register urls, returning their ledger entries (existing or new)."""
+    """Register urls with optional epistemic metadata, returning their ledger entries."""
     urls = [u for u in (str(u).strip() for u in urls) if u]
     if not urls:
         return []
@@ -181,16 +171,36 @@ def add_sources(
             existing = index.get(key)
             if existing is not None:
                 if title and not existing.get("title"):
-                    existing["title"] = title
+                    existing["title"] = title.strip()
+                    changed = True
+                if read_status and _STATUS_RANK.get(read_status, 0) > _STATUS_RANK.get(existing.get("read_status", "unknown"), 0):
+                    existing["read_status"] = read_status
+                    changed = True
+                if voice and not existing.get("voice"):
+                    existing["voice"] = voice.strip()
+                    changed = True
+                if date and not existing.get("date"):
+                    existing["date"] = date.strip()
+                    changed = True
+                if origin_cluster and not existing.get("origin_cluster"):
+                    existing["origin_cluster"] = origin_cluster.strip()
                     changed = True
                 out.append(existing)
                 continue
-            entry = {
+            entry: dict[str, Any] = {
                 "id": len(sources) + 1,
                 "url": key,
                 "title": (title or "").strip(),
                 "accessed": accessed or time.strftime("%Y-%m-%d"),
             }
+            if read_status:
+                entry["read_status"] = read_status
+            if voice:
+                entry["voice"] = voice.strip()
+            if date:
+                entry["date"] = date.strip()
+            if origin_cluster:
+                entry["origin_cluster"] = origin_cluster.strip()
             sources.append(entry)
             index[key] = entry
             out.append(entry)
@@ -200,12 +210,51 @@ def add_sources(
     return out
 
 
-def urls_from_json(payload: Any) -> list[tuple[str, str]]:
-    """Walk arbitrary JSON tool output collecting (url, title) pairs.
+def sync_clusters_from_matrix(ledger_path: Path, matrix_path: Path) -> int:
+    """Parse Origin Cluster assignments (O1, O2...) from synthesis-matrix.md into ledger."""
+    if not matrix_path.is_file():
+        return 0
+    mapping: dict[int, str] = {}
+    in_fence = False
+    for line in matrix_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence or not line.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+        if len(cells) < 3:
+            continue
+        clusters: list[str] = []
+        ids: list[int] = []
+        for c in cells:
+            for cl in _CLUSTER_TOKEN_RE.findall(c):
+                if cl not in clusters:
+                    clusters.append(cl)
+            for m in _CITE_RE.finditer(c):
+                val = int(m.group(1))
+                if not (1900 <= val <= 2099):
+                    ids.append(val)
+        if len(clusters) == 1 and ids:
+            for sid in ids:
+                mapping.setdefault(sid, clusters[0])
 
-    Handles search outputs (``data.web[]``), extraction outputs (``results[]``) and any
-    other nesting, in document order, deduped.
-    """
+    if not mapping:
+        return 0
+    updated = 0
+    with _LedgerLock(ledger_path):
+        data = load_ledger(ledger_path)
+        for s in data["sources"]:
+            cl = mapping.get(s["id"])
+            if cl and s.get("origin_cluster") != cl:
+                s["origin_cluster"] = cl
+                updated += 1
+        if updated:
+            save_ledger(ledger_path, data)
+    return updated
+
+
+def urls_from_json(payload: Any) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     seen: set[str] = set()
 
@@ -228,50 +277,25 @@ def urls_from_json(payload: Any) -> list[tuple[str, str]]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# Evidence quotes (fact-checking)
-# ---------------------------------------------------------------------------
-
-
 def _normalize_ws(text: str) -> str:
-    """Collapse all whitespace runs to single spaces for verbatim matching."""
     return " ".join((text or "").split())
 
 
-# Markdown artifacts that retrieval tools inject into otherwise-identical prose.
-# Extraction tools often return markdown, so the most citation-worthy sentences are
-# exactly the ones carrying inline links and emphasis around terms:
-#   "including _[ERAP1](https://…/erap1/)_, _[IL1A](…)_, have also been…"
-# reads identically to the page a human sees.  Matching has to see through that
-# markup, or the skill pushes the agent toward weaker evidence fragments.
 _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)")
 _MD_NOISE_RE = re.compile(r"[*_`~]|\\(?=[^\w\s])")
 
 
 def _match_key(text: str) -> str:
-    """Canonicalize text for verbatim comparison.
-
-    Whitespace-, case-, and markdown-insensitive: inline links collapse to
-    their label, emphasis/code markers and backslash escapes are dropped.  The
-    stored quote keeps whatever the caller passed, so the rendered evidence
-    block shows clean prose rather than extractor artifacts.
-    """
     collapsed = _MD_LINK_RE.sub(r"\1", text or "")
     return _normalize_ws(_MD_NOISE_RE.sub("", collapsed)).casefold()
 
 
 def quote_in_evidence(quote: str, evidence: str) -> bool:
-    """True when ``quote`` appears verbatim in the fetched ``evidence`` text,
-    ignoring whitespace, case, and markdown markup on either side."""
     q = _match_key(quote)
     return bool(q) and q in _match_key(evidence)
 
 
 def attach_quote(path: Path, source_id: int, quote: str, evidence: str) -> dict[str, Any]:
-    """Attach a verbatim quote to a ledger entry after checking it against
-    the evidence text.  Raises SystemExit on unknown id or non-verbatim text -
-    a quote the page does not contain is exactly the fabrication this guards
-    against."""
     quote = (quote or "").strip()
     if len(_normalize_ws(quote).split()) < 3:
         raise SystemExit("error: quote too short - use at least 3 words of verbatim text")
@@ -332,22 +356,15 @@ def render_sources(
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# Verification
-# ---------------------------------------------------------------------------
-
-
 def _split_draft(text: str) -> tuple[str, dict[int, str]]:
-    """Split a draft into (prose, sources_block_map).
-
-    The sources block is everything after the last ``Sources`` header; its
-    ``[n] url`` lines are parsed out so they aren't counted as prose citations.
-    Fenced code blocks are dropped from prose.
-    """
     lines = text.splitlines()
     header_idx = -1
+    in_f = False
     for i, line in enumerate(lines):
-        if _SOURCES_HEADER_RE.match(line):
+        if _FENCE_RE.match(line):
+            in_f = not in_f
+            continue
+        if not in_f and _SOURCES_HEADER_RE.match(line):
             header_idx = i
     listed: dict[int, str] = {}
     if header_idx >= 0:
@@ -371,24 +388,35 @@ def _split_draft(text: str) -> tuple[str, dict[int, str]]:
 
 
 def _strip_sources_block(text: str) -> str:
-    """Return the draft with its trailing Sources block removed.
-
-    Everything from the last Sources header onward goes; a draft with no such
-    header is returned unchanged.  This is what makes ``render --replace-in``
-    idempotent instead of stacking duplicate blocks.
-    """
     lines = text.splitlines()
     header_idx = -1
+    in_f = False
     for i, line in enumerate(lines):
-        if _SOURCES_HEADER_RE.match(line):
+        if _FENCE_RE.match(line):
+            in_f = not in_f
+            continue
+        if not in_f and _SOURCES_HEADER_RE.match(line):
             header_idx = i
     if header_idx < 0:
         return text
     return "\n".join(lines[:header_idx])
 
 
+def _extract_cites(text: str, known_ids: set[int]) -> list[int]:
+    """Extract citation IDs, ignoring inline code spans and 4-digit years not in ledger."""
+    cleaned = re.sub(r"`[^`]*`", " ", text)
+    out: list[int] = []
+    for m in _CITE_RE.finditer(cleaned):
+        val = int(m.group(1))
+        if val == 0:
+            continue
+        if 1900 <= val <= 2099 and val not in known_ids:
+            continue
+        out.append(val)
+    return out
+
+
 def _sentences(prose: str) -> list[str]:
-    """Rough sentence split over prose lines, skipping headings and tables."""
     out: list[str] = []
     for line in prose.splitlines():
         stripped = line.strip()
@@ -409,16 +437,18 @@ def verify_draft(
     strict: bool = False,
     min_coverage: float | None = None,
     require_evidence: bool = False,
+    allow_unread: bool = False,
 ) -> tuple[int, list[str], list[str]]:
     """Return (exit_code, errors, warnings)."""
     text = draft_path.read_text(encoding="utf-8")
     prose, listed = _split_draft(text)
     by_id = {s["id"]: s for s in sources}
+    known_ids = set(by_id)
 
     errors: list[str] = []
     warnings: list[str] = []
 
-    cited = [int(m) for m in _CITE_RE.findall(prose)]
+    cited = _extract_cites(prose, known_ids)
     cited_set = set(cited)
 
     unknown = sorted(i for i in cited_set if i not in by_id)
@@ -427,6 +457,28 @@ def verify_draft(
             "citations not in the ledger (hallucinated or renumbered): "
             + ", ".join(f"[{i}]" for i in unknown)
         )
+
+    # Read-status epistemic enforcement
+    cited_disc = sorted(
+        i for i in cited_set if i in by_id and by_id[i].get("read_status") == "discovery"
+    )
+    if cited_disc:
+        errors.append(
+            "discovery-only source(s) cited for body claims (never cite discovery-only hits): "
+            + ", ".join(f"[{i}]" for i in cited_disc)
+        )
+    cited_unread = sorted(
+        i for i in cited_set if i in by_id and by_id[i].get("read_status") == "verified_unread"
+    )
+    if cited_unread:
+        msg = (
+            "verified-unread source(s) cited in body prose (read in full before citing): "
+            + ", ".join(f"[{i}]" for i in cited_unread)
+        )
+        if allow_unread:
+            warnings.append(msg)
+        else:
+            errors.append(msg)
 
     if cited_set and not listed:
         errors.append("draft cites sources but has no `Sources:` block - run `render --cited-in`")
@@ -463,10 +515,43 @@ def verify_draft(
             + ", ".join(f"[{i}]" for i in registered_uncited)
         )
 
+    # Per-H2 citation presence check + same-cluster echo double-citation check
+    uncited_h2: list[str] = []
+    echo_hits: list[str] = []
+    cur_h2 = ""
+    cur_h2_cites = 0
+    for ln in prose.splitlines():
+        if ln.startswith("## "):
+            if cur_h2 and cur_h2_cites == 0:
+                if not any(k in cur_h2.lower() for k in _SKIP_UNCITED_H2):
+                    uncited_h2.append(cur_h2)
+            cur_h2 = ln[3:].strip()
+            cur_h2_cites = 0
+            continue
+        line_cites = _extract_cites(ln, known_ids)
+        cur_h2_cites += len(line_cites)
+        if len(set(line_cites)) >= 2:
+            by_cl: dict[str, list[int]] = {}
+            for cid in sorted(set(line_cites)):
+                cl = (by_id.get(cid) or {}).get("origin_cluster")
+                if cl:
+                    by_cl.setdefault(cl, []).append(cid)
+            for cl, cids in by_cl.items():
+                if len(cids) >= 2:
+                    tag = f"{cl}: " + ", ".join(f"[{c}]" for c in cids)
+                    if tag not in echo_hits:
+                        echo_hits.append(tag)
+    if cur_h2 and cur_h2_cites == 0 and not any(k in cur_h2.lower() for k in _SKIP_UNCITED_H2):
+        uncited_h2.append(cur_h2)
+    if uncited_h2:
+        warnings.append("uncited H2 section(s): " + "; ".join(uncited_h2[:5]))
+    if echo_hits:
+        warnings.append("same-origin-cluster echo citation(s) on one line: " + "; ".join(echo_hits[:5]))
+
     sentences = _sentences(prose)
-    cited_sentences = [s for s in sentences if _CITE_RE.search(s)]
+    cited_sentences = [s for s in sentences if _extract_cites(s, known_ids)]
     unverified_sentences = [s for s in sentences if _UNVERIFIED_RE.search(s)]
-    covered = [s for s in sentences if _CITE_RE.search(s) or _UNVERIFIED_RE.search(s)]
+    covered = [s for s in sentences if _extract_cites(s, known_ids) or _UNVERIFIED_RE.search(s)]
     coverage = (len(covered) / len(sentences)) if sentences else 0.0
     if min_coverage is not None and sentences and coverage < min_coverage:
         errors.append(
@@ -484,26 +569,22 @@ def verify_draft(
                 "fetched page text): " + ", ".join(f"[{i}]" for i in unevidenced)
             )
 
-    over_cited = [s for s in sentences if len(_CITE_RE.findall(s)) > 3]
+    over_cited = [s for s in sentences if len(_extract_cites(s, known_ids)) > 3]
     if over_cited:
         warnings.append(f"{len(over_cited)} sentence(s) carry more than 3 citations")
 
     code = 1 if errors else (1 if (strict and warnings) else 0)
     quoted = sum(1 for s in sources if s.get("quotes"))
+    clusters = len({s.get("origin_cluster") for s in sources if s.get("origin_cluster")})
     stats = (
         f"{len(sentences)} prose sentence(s), {len(covered)} with declared provenance "
         f"({coverage:.0%}) - {len(cited_sentences)} cited, "
         f"{len(unverified_sentences)} marked [unverified] (a sentence may be both); "
         f"{len(cited_set)} distinct source(s) cited, "
-        f"{len(by_id)} in ledger ({quoted} with evidence quotes)"
+        f"{len(by_id)} in ledger ({quoted} with evidence quotes, {clusters} origin clusters)"
     )
     warnings.insert(0, f"stats: {stats}")
     return code, errors, warnings
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 
 def _parse_only(spec: str | None) -> set[int] | None:
@@ -534,20 +615,22 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("urls", nargs="+")
     p_add.add_argument("--title", help="title for the source (single-url calls)")
     p_add.add_argument("--accessed", help="access date (default: today)")
+    p_add.add_argument("--read-status", choices=["read", "verified_unread", "discovery", "unknown"])
+    p_add.add_argument("--voice")
+    p_add.add_argument("--date")
+    p_add.add_argument("--cluster", dest="origin_cluster")
     p_add.add_argument("--json", action="store_true", help="emit JSON instead of ids")
 
     p_ing = sub.add_parser("ingest", help="register every url in JSON tool output")
     p_ing.add_argument("file", help="JSON file, or - for stdin")
 
+    p_sc = sub.add_parser("sync-clusters", help="sync Origin Cluster IDs from synthesis-matrix.md")
+    p_sc.add_argument("matrix", help="path to research/synthesis-matrix.md")
+
     p_q = sub.add_parser("quote", help="attach verbatim supporting evidence to a source")
     p_q.add_argument("id", type=int, help="ledger id of the source the quote supports")
     p_q.add_argument("--text", required=True, help="the exact quote, copied from the page")
-    p_q.add_argument(
-        "--from",
-        dest="evidence",
-        required=True,
-        help="file with the fetched page text (or - for stdin) the quote must appear in",
-    )
+    p_q.add_argument("--from", dest="evidence", required=True, help="evidence text file (or - for stdin)")
 
     p_list = sub.add_parser("list", help="show the ledger")
     p_list.add_argument("--json", action="store_true")
@@ -558,20 +641,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_render.add_argument("--only", help="ids to include, e.g. 1,3,5-7")
     p_render.add_argument("--cited-in", help="include only ids cited in this draft file")
-    p_render.add_argument(
-        "--replace-in",
-        help="rewrite this draft's Sources block in place (implies --cited-in on it)",
-    )
+    p_render.add_argument("--replace-in", help="rewrite this draft's Sources block in place")
 
     p_ver = sub.add_parser("verify", help="check a draft's citations against the ledger")
     p_ver.add_argument("draft")
     p_ver.add_argument("--strict", action="store_true", help="treat warnings as failures")
     p_ver.add_argument("--min-coverage", type=float, help="required cited-sentence share, e.g. 0.5")
-    p_ver.add_argument(
-        "--evidence",
-        action="store_true",
-        help="require every cited source to carry at least one verbatim quote",
-    )
+    p_ver.add_argument("--evidence", action="store_true", help="require verbatim quote per cited source")
+    p_ver.add_argument("--allow-unread", action="store_true", help="downgrade verified_unread citations to warnings")
 
     args = parser.parse_args(argv)
     path = resolve_ledger_path(args.ledger)
@@ -584,7 +661,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "add":
         title = args.title if len(args.urls) == 1 else None
-        entries = add_sources(path, args.urls, title=title, accessed=args.accessed)
+        entries = add_sources(
+            path, args.urls, title=title, accessed=args.accessed,
+            read_status=args.read_status, voice=args.voice,
+            date=args.date, origin_cluster=args.origin_cluster,
+        )
         if args.json:
             print(json.dumps(entries, indent=2, ensure_ascii=False))
         else:
@@ -608,18 +689,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{entry['id']}] {entry['url']}")
         return 0
 
+    if args.cmd == "sync-clusters":
+        n = sync_clusters_from_matrix(path, Path(args.matrix).expanduser())
+        print(f"synced {n} origin cluster assignment(s) from {args.matrix}")
+        return 0
+
     if args.cmd == "quote":
-        raw = (
-            sys.stdin.read()
-            if args.evidence == "-"
-            else Path(args.evidence).read_text(encoding="utf-8")
-        )
+        raw = sys.stdin.read() if args.evidence == "-" else Path(args.evidence).read_text(encoding="utf-8")
         entry = attach_quote(path, args.id, args.text, raw)
         print(f"[{entry['id']}] evidence attached ({len(entry.get('quotes', []))} quote(s))")
         return 0
 
     data = load_ledger(path)
     sources = sorted(data["sources"], key=lambda s: s["id"])
+    known_ids = {s["id"] for s in sources}
 
     if args.cmd == "list":
         if args.json:
@@ -629,9 +712,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             for s in sources:
                 title = f"  {s['title']}" if s.get("title") else ""
+                st = f" [{s['read_status']}]" if s.get("read_status") else ""
+                cl = f" ({s['origin_cluster']})" if s.get("origin_cluster") else ""
                 nq = len(s.get("quotes", []))
                 mark = f"  ({nq} quote{'s' if nq != 1 else ''})" if nq else ""
-                print(f"[{s['id']}] {s['url']}{title}{mark}")
+                print(f"[{s['id']}] {s['url']}{title}{st}{cl}{mark}")
         return 0
 
     if args.cmd == "render":
@@ -640,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
         if draft_for_ids:
             draft = Path(draft_for_ids).read_text(encoding="utf-8")
             prose, _ = _split_draft(draft)
-            cited = {int(m) for m in _CITE_RE.findall(prose)}
+            cited = set(_extract_cites(prose, known_ids))
             only = cited if only is None else (only & cited)
         block = render_sources(sources, style=args.style, only=only)
         if not block:
@@ -666,6 +751,7 @@ def main(argv: list[str] | None = None) -> int:
             strict=args.strict,
             min_coverage=args.min_coverage,
             require_evidence=args.evidence,
+            allow_unread=args.allow_unread,
         )
         for w in warnings:
             prefix = "info" if w.startswith("stats: ") else "warn"
