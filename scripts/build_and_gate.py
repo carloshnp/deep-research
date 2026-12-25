@@ -104,6 +104,15 @@ def _map_line(line_no: int, line_map: list[tuple[int, int, str]], default_file: 
     return f"{default_file}:{line_no}"
 
 
+def _lexical_body_words(prose_body: str) -> int:
+    """Count lexical words excluding fenced blocks, closing Suggested PDFs list, and pure Markdown delimiters (|, :---, >, #)."""
+    no_fence = re.sub(r"```.*?```", "", prose_body, flags=re.S)
+    m_sug = re.search(r"(?im)^##\s+(?:Suggested\s+PDFs|Sugest[õo]es\s+de\s+leitura)\b", no_fence)
+    if m_sug:
+        no_fence = no_fence[: m_sug.start()]
+    return sum(1 for w in no_fence.split() if not re.fullmatch(r"[|\-:>#*$`]+", w))
+
+
 def _write_provenance(
     prov_path: Path,
     report_path: Path,
@@ -350,8 +359,8 @@ def main(argv: list[str] | None = None) -> int:
                         raw_snip = raw_snip[:157] + "..."
                     excerpt = f"\n      LINE: {raw_snip}"
                 elif lno == 0 and "too many long sentences" in msg:
-                    # Inline up to 12 offending long-sentence line previews so zero ad-hoc python is needed
-                    hit_nums = [int(x) for x in re.findall(r"L(\d+)\(\d+w\)", msg)][:12]
+                    # Inline up to 20 offending long-sentence line previews so zero ad-hoc python or rewrite is needed
+                    hit_nums = [int(x) for x in re.findall(r"L(\d+)\(\d+w\)", msg)][:20]
                     previews = []
                     for hn in hit_nums:
                         if 1 <= hn <= len(raw_report_lines):
@@ -377,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     if plan_sum_words > 0:
         prose_only, _ = S._split_draft(report_path.read_text(encoding="utf-8", errors="replace"))
         body_no_fence = re.sub(r"```.*?```", "", prose_only, flags=re.S)
-        body_w = len(body_no_fence.split())
+        body_w = _lexical_body_words(prose_only)
         ratio = body_w / plan_sum_words
         if ratio > 1.25:
             # Show top 3 largest H2 sections so overruns are immediately actionable
@@ -446,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     nbytes = report_path.stat().st_size
     prose_body, _ = S._split_draft(report_path.read_text(encoding="utf-8"))
     prose_no_fence = re.sub(r"```.*?```", "", prose_body, flags=re.S)
-    actual_body_words = len(prose_no_fence.split())
+    actual_body_words = _lexical_body_words(prose_body)
     prose_quotes_count = len(
         re.findall(r'["\u201c][^"\u201d\n]{15,280}["\u201d][*_)\u00bb.,;:\s]{0,6}\[\d+\]', prose_no_fence)
     )

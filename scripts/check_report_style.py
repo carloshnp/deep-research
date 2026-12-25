@@ -512,16 +512,24 @@ def check(path, lang, require_worked_case=False):
 
     num_tok_re = re.compile(r"\b\d+(?:[.,]\d+)?%?(?:x|k|M|B)?\b")
     consec_num_run = []
+    consec_para_run = []
     for i, ln in lines:
         s = ln.strip()
         if not s:
             continue
         if s.startswith(("#", "|", "<", "!", ">", "$$")) or BULLET.match(ln):
             consec_num_run = []
+            consec_para_run = []
             continue
         words = len(s.split())
         if words > PARA_MAX_WORDS:
             errors.append((i, f"paragraph of {words} words: split it (limit {PARA_MAX_WORDS})"))
+        if words >= 45:
+            consec_para_run.append(i)
+            if len(consec_para_run) == 5:
+                errors.append((consec_para_run[0], f"5 consecutive prose paragraphs without a subheading, table, list, or callout (L{consec_para_run[0]}-L{i}): add visual break"))
+        else:
+            consec_para_run = []
         clean_num = re.sub(r"\b(?:19|20)\d{2}\b", "", re.sub(r"\[\d+\]", "", s))
         n_nums = len(num_tok_re.findall(clean_num))
         if n_nums >= 15:
