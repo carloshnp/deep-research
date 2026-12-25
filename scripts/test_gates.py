@@ -461,6 +461,56 @@ class TestSkillIntegrity(unittest.TestCase):
             self.assertTrue(prov.is_file())
             self.assertIn("ALL GATES PASSED", rc_bg.stdout)
 
+    def test_v2_autoresearch_regression_locks(self):
+        """Lock in v2 AutoResearch fixes: [n]: colon cites, snowball/dash scrub, ISO BRL/USD, --section gate, xychart range, lexical words, italicized quotes."""
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import build_and_gate as bg
+        import check_report_style as crs
+        import post_write_cleanup as pwc
+        import sources as S
+
+        # 1. Inline [n]: colon citation must be extracted (not dropped as ref-link def)
+        ids = S._extract_cites("Ticks de USD 0,10 [37]: MCO liquida [38].\n[99]: https://example.org\n", {37, 38, 99})
+        self.assertEqual(ids, [37, 38])
+
+        # 2. Snowball-tag scrub + bibliographic en-dash normalization in ## Sources
+        rendered = S.render_sources([{"id": 1, "url": "https://a.example", "title": "Paper pp. 10\u201320 (Forward Snowball Hop 1 from S22)"}])
+        self.assertNotIn("Snowball", rendered)
+        self.assertNotIn("\u2013", rendered)
+        self.assertIn("10-20", rendered)
+
+        # 3. ISO BRL/USD auto-normalizer preserves verbatim quotes and $$ math blocks
+        sample = 'Com R$ 200 e US$ 15, citando "taxa de R$ 25,21" [1]:\n$$\n\\text{BRL } 200 = 200\n$$\n'
+        cleaned, _ = pwc.clean(sample, "pt")
+        self.assertIn("BRL 200", cleaned)
+        self.assertIn("USD 15", cleaned)
+        self.assertIn('"taxa de R$ 25,21"', cleaned)
+
+        # 4. xychart-beta >80x dynamic-range gate
+        xy_errs = crs.check_mermaid_blocks([(1, [(2, "xychart-beta"), (3, 'x-axis ["A", "B"]'), (4, "bar [0.06, 57.66]")])])
+        self.assertTrue(any("dynamic range" in m for _, m in xy_errs))
+
+        # 5. Lexical body-word counter excludes Markdown pipe delimiters and Suggested PDFs
+        body = "## 1. A\n\n| Col1 | Col2 |\n|:---|:---|\n| 10 | 20 |\n\n## Suggested PDFs/articles\n\n- Extra title\n"
+        self.assertEqual(bg._lexical_body_words(body), 6)
+
+        # 6. Deep --section fast-gate pass & fail
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            led = p / "ledger.json"
+            led.write_text(json.dumps({"sources": [{"id": 1, "url": "https://a.example", "title": "A", "read_status": "read"}]}), encoding="utf-8")
+            ok_sec = p / "01.1-ok.md"
+            ok_sec.write_text("### 1.1 Ok\n\nCrisp finding [1] at BRL 200.\n", encoding="utf-8")
+            r_ok = run_script("build_and_gate.py", "--section", str(ok_sec), "--lang", "en", "--ledger", str(led))
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertIn("SECTION GATE PASSED", r_ok.stdout)
+            bad_sec = p / "01.2-bad.md"
+            bad_sec.write_text("### 1.2 Bad\n\nNums 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 [99].\n", encoding="utf-8")
+            r_bad = run_script("build_and_gate.py", "--section", str(bad_sec), "--lang", "en", "--ledger", str(led))
+            self.assertEqual(r_bad.returncode, 1)
+            self.assertIn("dangling citation [99]", r_bad.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -32,7 +32,7 @@ Load this file during Phase 0 (Research Protocol) and Phase 1 (Multi-Perspective
   - `(URL verified, not read in full)`: link confirmed live; no body-content claims.
   - `discovery-only`: snippet or search hit only; never cited for facts.
 - Copy load-bearing numbers, units, confidence intervals, and verbatim quotes exactly as published. State "what was searched and not found" plainly instead of filling gaps.
-- Validate packs with `python3 scripts/check_packs.py research/T*.md`, register all packs into the run-local citation ledger `research/ledger.json` via `python3 scripts/build_ledger_from_packs.py --ledger research/ledger.json research/T*.md` (preserving `read_status`, `voice`, `date`, and `origin_cluster`), and compute source totals with `python3 scripts/count_sources.py research/T*.md` (never hand-tally).
+- Validate packs with `python3 scripts/check_packs.py research/T*.md`, register all packs into the run-local citation ledger `research/ledger.json` via `python3 scripts/build_ledger_from_packs.py --ledger research/ledger.json --harvest-quotes --map-out research/ledger-map.json research/T*.md` (preserving `read_status`, `voice`, `date`, and `origin_cluster`, and emitting compact `research/ledger-lookup.txt`), and compute source totals with `python3 scripts/count_sources.py research/T*.md` (never hand-tally). For `Scout` tier, gate the finished brief with `python3 scripts/build_and_gate.py --tier scout --report outputs/<slug>.md --lang <en|pt> --ledger research/ledger.json`.
 
 ## Standing Execution Limits (All Phases)
 

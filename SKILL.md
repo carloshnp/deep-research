@@ -1,7 +1,7 @@
 ---
 name: deep-research
 description: Use when asked for deep research, multi-source investigation, literature synthesis, or a cited, sourced analytical report.
-version: 1.0.0
+version: 2.0.0
 license: MIT
 compatibility: Agent-agnostic (works on any coding or research agent with web/file tools and Python 3).
 platforms: [linux, macos, windows]
@@ -44,7 +44,7 @@ Run phases in strict order (never freeze section cards before Phase 2 appraisal)
 1. **Multi-Perspective Search (`rules/protocol-and-search.md`).** Search across distinct perspectives (STORM), run at least one explicit **disconfirming pass**, apply SIFT lateral reading and backward/forward snowballing (`Deep` to saturation), save read-status packs under `research/`, and register them in the ledger (`scripts/build_ledger_from_packs.py`).
 2. **Appraisal and Synthesis Matrix (`rules/appraisal-and-synthesis.md`).** Score sources on **WoE A/B/C -> D**, deduplicate echoing sources into Origin Clusters (anti-Woozle), build `research/synthesis-matrix.md` (Concept Matrix or ACH), explain heterogeneity without naive vote-counting, run Key Assumptions Check, and grade findings via **GRADE-CERQual**.
 3. **Analytic Section Cards and Drafting (`rules/writing-and-citations.md`).** Populate 10-field Analytic Section Cards (`question`, `claim`, `warrant`, `evidence`, `rebuttal`, `confidence`, `worked_case`, `boundary`, `budget`, `file`) from the matrix, freeze via `scripts/check_plan.py`, and draft clean prose (lead owns synthesis in `Scout`/`Standard`; subsection writers under `BRIEFING.md` in `Deep`).
-4. **Adversarial Verification and Delivery (`rules/verification-and-delivery.md`).** Run independent Factual Verifier (citation precision/recall, quotes, recomputation) + Adversarial Reviewer (ICD 203, counter-evidence, circular reporting), fix smallest owning files, run deterministic gates in order (`post_write_cleanup.py` -> `check_report_style.py` -> `sources.py render` -> `sources.py verify`), and write `outputs/<slug>.provenance.md` with SHA-256 and script-computed counts.
+4. **Adversarial Verification and Delivery (`rules/verification-and-delivery.md`).** Run independent Factual Verifier (citation precision/recall, quotes, recomputation) + Adversarial Reviewer (ICD 203, counter-evidence, circular reporting), fix smallest owning files, and run one-shot `scripts/build_and_gate.py` (plan check, cleanup, style/LaTeX/Mermaid/worked-case gates, `sources.py render` + `verify`, script-computed counts, and SHA-256 `outputs/<slug>.provenance.md`).
 
 ## Universal Invariants
 
