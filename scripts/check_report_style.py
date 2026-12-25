@@ -120,7 +120,7 @@ FILLERS = {
         re.I,
     ),
     "pt": re.compile(
-        r"\b([ée] importante notar|vale ressaltar|vale notar|vale destacar|cabe destacar|"
+        r"\b([ée] importante notar|vale ressaltar|vale notar|vale destacar|cabe destacar|conv[ée]m notar|"
         r"de suma import[âa]ncia|no final do dia|em outras palavras|"
         r"destacando que|ressaltando a import[âa]ncia|evidenciando o papel|"
         r"estudos mostram que|[ée] sabido que)\b|"
@@ -217,6 +217,17 @@ def check_mermaid_blocks(mermaid_blocks):
                     vals = [x.strip() for x in raw_arr.split(",") if x.strip()]
                     if x_len is not None and len(vals) != x_len:
                         errs.append((ln_no, f"mermaid xychart-beta series has {len(vals)} points vs {x_len} x-axis ticks"))
+                    nums = []
+                    for v in vals:
+                        try:
+                            fv = float(v)
+                            if fv > 0:
+                                nums.append(fv)
+                        except ValueError:
+                            pass
+                    if len(nums) >= 2 and max(nums) / min(nums) > 80.0:
+                        ratio = max(nums) / min(nums)
+                        errs.append((ln_no, f"mermaid xychart-beta dynamic range is {ratio:.0f}x ({min(nums)} to {max(nums)}): tiny bars collapse to slivers on linear axis; plot comparable-scale series or use a table"))
     return errs
 
 
@@ -321,7 +332,9 @@ def check_tables_and_sections(lines):
             while m < n and not lines[m][1].strip():
                 m += 1
             nxt = lines[m][1].strip() if m < n else ""
-            if not (nxt.startswith("*") and ("note" in nxt[:15].lower() or "nota" in nxt[:15].lower() or "fonte" in nxt[:15].lower())):
+            if re.match(r"^(?:Note|Nota|Fonte)\s*:", nxt, re.I):
+                errs.append((lines[m][0], "table caption 'Note:'/'Nota:' must be italicized (*Note: ...* / *Nota: ...*)"))
+            elif not (nxt.startswith("*") and ("note" in nxt[:15].lower() or "nota" in nxt[:15].lower() or "fonte" in nxt[:15].lower())):
                 warns.append((ln_no, "table missing compact *Note:* / *Nota:* caption below"))
             idx = k
             continue
@@ -456,6 +469,9 @@ def check(path, lang, require_worked_case=False):
             errors.append((i, "em or en dash in prose: run scripts/post_write_cleanup.py"))
         if " -- " in ln and not ln.lstrip().startswith("|"):
             errors.append((i, "ASCII ' -- ' dash workaround in prose: use comma, colon, or parentheses"))
+        no_code_arrow = re.sub(r"`[^`]*`|\$[^$]*\$", "", ln)
+        if "->" in no_code_arrow and not ln.lstrip().startswith("<!--"):
+            warnings.append((i, "ASCII arrow '->' in prose/table: use Unicode '→' or words"))
         m_fil = FILLERS[lang].search(ln)
         if m_fil:
             hit_f = m_fil.group(1) or m_fil.group(2)
@@ -567,6 +583,9 @@ def check_section(path, lang):
             errors.append((i, "em or en dash in prose: run scripts/post_write_cleanup.py"))
         if " -- " in ln and not ln.lstrip().startswith("|"):
             errors.append((i, "ASCII ' -- ' dash workaround in prose: use comma, colon, or parentheses"))
+        no_code_arrow = re.sub(r"`[^`]*`|\$[^$]*\$", "", ln)
+        if "->" in no_code_arrow and not ln.lstrip().startswith("<!--"):
+            warnings.append((i, "ASCII arrow '->' in prose/table: use Unicode '→' or words"))
         m_fil = FILLERS[lang].search(ln)
         if m_fil:
             hit_f = m_fil.group(1) or m_fil.group(2)

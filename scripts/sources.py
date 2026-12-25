@@ -325,7 +325,8 @@ def attach_quote(path: Path, source_id: int, quote: str, evidence: str) -> dict[
 def _clean_bib_dashes(title: str | None) -> str:
     if not title:
         return ""
-    out = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1-\2", title)
+    out = re.sub(r"\s*\((?:(?:Forward|Backward)\s+)?Snowball\b[^)]*\)", "", title, flags=re.I)
+    out = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1-\2", out)
     out = out.replace("\u2013", " - ").replace("\u2014", " - ")
     return re.sub(r"\s{2,}", " ", out).strip()
 
