@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
-"""Report style gate: blocks assembled reports with process leaks, dashes, math/currency defects, or format violations.
+"""Report style gate: blocks assembled reports with process leaks, dashes, math/currency defects, or readability/layout violations.
 
 Hard errors (exit 1):
 - zero or more than one level-1 heading (# ) outside code fences;
 - no plain-prose verification status sentence in the first 1200 characters (EN or PT);
-- internal plan section IDs (S2.1, S5.5), leaked pack IDs (T1:S2, T3-24), or internal draft paths;
-- orchestration process words (BRIEFING, Lead check, wave N, onda N, worker/verifier subagent);
+- internal plan section IDs (S2.1, S5.5), leaked pack IDs (T1:S2, T3-24), internal draft paths,
+  or orchestration/ledger jargon leaks (BRIEFING, wave N, source-pack, run root, cluster O4);
 - pasted form-label lines, plain OR bolded (Confidence:, **Confidence:**, - **Verdict:**, Status:, etc.);
 - any em dash, en dash, or ASCII ' -- ' dash workaround in prose outside code fences and Sources;
-- raw unescaped R$/US$ currency collisions with math, unbalanced inline $, numbered align/equation,
-  or unbraced PT decimal commas in math ($2,7$ instead of $2{,}7$) when --lang pt;
-- EN/PT filler openers (It is worth noting, Vale ressaltar, Cabe destacar, etc.);
-- broken Mermaid blocks (HTML tags <br/>/&gt;, xychart-beta array length mismatch or PT commas);
-- collapsed callouts (> [!example]-) or duplicate callout prefixes (> [!example] Exemplo:);
-- any prose paragraph over 180 words.
+- raw unescaped R$/US$ currency collisions with math, backtick currency spam (>5), unbalanced inline $,
+  numbered align/equation, single-row align*, single-line $$...$$, or unbraced PT decimal commas ($2,7$);
+- EN/PT filler openers/riders (It is worth noting, Vale ressaltar, Cabe destacar, etc.);
+- broken Mermaid blocks (HTML tags <br/>/&gt;, stateDiagram id["..."], xychart-beta length/comma errors);
+- collapsed callouts (> [!example]-), duplicate callout prefixes (> [!example] Exemplo:),
+  or stacked back-to-back callouts without prose between them;
+- any prose paragraph over 180 words, any single sentence over 55 words, or >12 sentences over 40 words;
+- any ## or ### section exceeding 1,100 words with zero #### subheadings;
+- markdown tables missing a standalone bold **Title** line above them (when tables are present);
+- worked-case > [!example] blocks missing >=4/6 anatomy movements (or missing > [!example] when --require-worked-case).
 
 Warnings (exit 0):
-- a prose sentence over 40 words (Unicode-aware, skipping common abbreviations);
-- list density above 25 bullets per 1000 prose words once there are at least 12 bullets.
+- individual prose sentences between 41 and 55 words (up to 12 allowed);
+- list density above 25 bullets per 1000 prose words once there are at least 12 bullets;
+- tables missing an italic *Note:*/*Nota:* caption below.
 
 Usage:
-    python3 check_report_style.py report.md [--lang en|pt]
+    python3 check_report_style.py report.md [--lang en|pt] [--require-worked-case]
 Exit: 0 passes (warnings allowed), 1 hard defects, 2 usage error.
 """
 import re
@@ -28,6 +33,9 @@ import sys
 
 PARA_MAX_WORDS = 180
 SENT_WARN_WORDS = 40
+SENT_HARD_WORDS = 55
+MAX_WARN_SENTS = 12
+LONG_SECTION_WORDS = 1100
 BULLETS_MIN, BULLETS_PER_1000 = 12, 25
 STATUS_WINDOW = 1200
 EM = "\u2014"
@@ -55,6 +63,8 @@ PROCESS = [
     ),
     (re.compile(r"\bplan gate\b", re.I), "plan gate (process word)"),
     (re.compile(r"outputs/\.drafts/\S+"), "internal draft path leak"),
+    (re.compile(r"\b(?:source-pack|run root)\b", re.I), "internal pipeline jargon (source-pack/run root)"),
+    (re.compile(r"\bcluster\s+`?O\d+`?\b", re.I), "internal Origin Cluster code (cluster O#) leaked into prose"),
 ]
 INTERNAL_ID = re.compile(r"\bS\d+\.\d+\b")
 PACK_LABEL_LEAK = re.compile(r"\bT\d+[:\-]S?\d+\b")
@@ -112,24 +122,27 @@ FILLERS = {
 }
 
 RAW_CURRENCY = re.compile(r"(?<!\\)(?:US|R)\$\s*\d")
+BACKTICK_CURRENCY = re.compile(r"`(?:R|US|BRL|USD)?\s*\$\s*\d[^`]*`")
 PT_COMMA_MATH = re.compile(r"(?<!\$)\$(?!\$)([^$\n]*\d,\d[^$\n]*)(?<!\$)\$(?!\$)")
 NUMBERED_LATEX = re.compile(r"\\begin\{(align|equation|gather)\}")
+SINGLE_LINE_DISPLAY = re.compile(r"^\s*(?:>\s*)?\$\$\s*\S.+\S\s*\$\$\s*$")
 DUP_CALLOUT_BADGE = re.compile(
     r"^>\s*\[!(?:example|warning|obs|note|summary|tip|info)\]\s*"
     r"(?:Exemplo|Example|Aten[cç][aã]o|Warning|Observa[cç][aã]o|Note|Resumo|Summary)\s*:",
     re.I,
 )
 COLLAPSED_CALLOUT = re.compile(r"^>\s*\[![a-zA-Z0-9_-]+\]-")
+CALLOUT_START = re.compile(r"^>\s*\[!([a-zA-Z0-9_-]+)\]")
 BULLET = re.compile(r"^\s*([-*]|\d+\.)\s")
 ABBREV = re.compile(
     r"\b(?:et al|fig|figs|tab|eq|dr|prof|mr|mrs|ms|vs|e\.g|i\.e|no|vol|pp|ca|approx|art|inc|ltd|st|sr|sra)\.$",
     re.I,
 )
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z\u00c0-\u00dd(])")
+TABLE_SEP = re.compile(r"^\s*\|?[\s:\-]+\|[\s:\-|]+$")
 
 
 def parse_body_and_mermaid(text):
-    """Return (prose_lines, mermaid_blocks) outside Sources block."""
     raw_lines = text.splitlines()
     sources_idx = -1
     in_fence = False
@@ -168,7 +181,7 @@ def parse_body_and_mermaid(text):
                 cur_m_lines.append((i, line))
         else:
             prose_lines.append((i, line))
-    return prose_lines, mermaid_blocks
+    return prose_lines, mermaid_blocks, raw_lines[:cutoff]
 
 
 def check_mermaid_blocks(mermaid_blocks):
@@ -199,6 +212,154 @@ def check_mermaid_blocks(mermaid_blocks):
     return errs
 
 
+def check_align_blocks(lines):
+    """Detect single-row align* blocks (should be standalone $$...$$)."""
+    errs = []
+    in_align = False
+    start_ln = 0
+    rows = 0
+    for i, ln in lines:
+        s = ln.lstrip("> ").strip()
+        if r"\begin{align*}" in s:
+            in_align = True
+            start_ln = i
+            rows = 0
+            continue
+        if in_align:
+            if r"\end{align*}" in s:
+                if rows <= 1:
+                    errs.append((start_ln, "single-row \\begin{align*}: use standalone multi-line $$...$$ instead"))
+                in_align = False
+                continue
+            if s:
+                rows += 1
+    return errs
+
+
+def check_tables_and_sections(lines):
+    """Check bold table titles, italic captions, and #### subheadings in long (>1,100w) sections."""
+    errs, warns = [], []
+    # 1. Section length vs #### presence
+    sec_start = 0
+    sec_title = ""
+    sec_words = 0
+    sec_has_h4 = False
+    sec_has_child_h3 = False
+    for i, ln in lines:
+        if ln.startswith("## ") or ln.startswith("### "):
+            if sec_title and not sec_has_child_h3 and sec_words > LONG_SECTION_WORDS and not sec_has_h4:
+                errs.append((
+                    sec_start,
+                    f"section {sec_title!r} has {sec_words} words with zero #### subheadings (split sections > {LONG_SECTION_WORDS}w with ####)",
+                ))
+            if ln.startswith("### ") and sec_title.startswith("## "):
+                sec_has_child_h3 = True
+            sec_start = i
+            sec_title = ln.strip()
+            sec_words = 0
+            sec_has_h4 = False
+            sec_has_child_h3 = False
+            continue
+        if ln.startswith("#### "):
+            sec_has_h4 = True
+        sec_words += len(ln.split())
+    if sec_title and not sec_has_child_h3 and sec_words > LONG_SECTION_WORDS and not sec_has_h4:
+        errs.append((
+            sec_start,
+            f"section {sec_title!r} has {sec_words} words with zero #### subheadings (split sections > {LONG_SECTION_WORDS}w with ####)",
+        ))
+
+    # 2. Markdown tables outside callouts: expect standalone bold **Title** above
+    idx = 0
+    n = len(lines)
+    while idx < n:
+        ln_no, ln = lines[idx]
+        if idx + 1 < n and ln.lstrip().startswith("|") and TABLE_SEP.match(lines[idx + 1][1]):
+            # Walk back over blank lines (up to 2) to check for bold title
+            j = idx - 1
+            while j >= 0 and not lines[j][1].strip():
+                j -= 1
+            prev = lines[j][1].strip() if j >= 0 else ""
+            has_bold_title = prev.startswith("**") and prev.endswith("**") and len(prev) >= 6
+            # Also allow heading immediately above only if it's a #### table heading? No, enforce **Title**!
+            if not has_bold_title:
+                errs.append((ln_no, "table missing standalone bold **Title** line above it"))
+            # Advance to end of table and check optional *Note:* / *Nota:* caption
+            k = idx + 2
+            while k < n and lines[k][1].lstrip().startswith("|"):
+                k += 1
+            m = k
+            while m < n and not lines[m][1].strip():
+                m += 1
+            nxt = lines[m][1].strip() if m < n else ""
+            if not (nxt.startswith("*") and ("note" in nxt[:15].lower() or "nota" in nxt[:15].lower() or "fonte" in nxt[:15].lower())):
+                warns.append((ln_no, "table missing compact *Note:* / *Nota:* caption below"))
+            idx = k
+            continue
+        idx += 1
+    return errs, warns
+
+
+def check_callouts_and_worked_cases(raw_body_lines, require_worked_case=False):
+    """Check stacked callouts and 6-movement worked-case anatomy inside > [!example]."""
+    errs = []
+    # Walk raw lines outside fences to find callout blocks
+    in_fence = False
+    blocks = []  # (start_line, end_line, kind, text)
+    idx = 0
+    n = len(raw_body_lines)
+    while idx < n:
+        ln = raw_body_lines[idx]
+        if ln.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            idx += 1
+            continue
+        if not in_fence:
+            m = CALLOUT_START.match(ln)
+            if m:
+                kind = m.group(1).lower()
+                start = idx + 1
+                buf = [ln]
+                idx += 1
+                while idx < n and raw_body_lines[idx].lstrip().startswith(">"):
+                    buf.append(raw_body_lines[idx])
+                    idx += 1
+                blocks.append((start, idx, kind, "\n".join(buf)))
+                continue
+        idx += 1
+
+    # Check stacked back-to-back callouts without prose between them
+    for prev_b, cur_b in zip(blocks, blocks[1:]):
+        between = raw_body_lines[prev_b[1] : cur_b[0] - 1]
+        if not any(b.strip() for b in between):
+            errs.append((cur_b[0], f"stacked callout [!.{cur_b[2]}] directly after [!{prev_b[2]}]: add linking prose between callouts"))
+
+    # Check worked-case anatomy on every > [!example]
+    ex_blocks = [b for b in blocks if b[2] == "example"]
+    if require_worked_case and not ex_blocks:
+        errs.append((0, "missing structured worked case (> [!example] block required for this mode/plan)"))
+    for start, _, _, blk in ex_blocks:
+        has_scope = bool(re.search(r"\*\*(?:Problema|Enunciado|Cen[áa]rio|Escopo|Dados|Problem|Scenario|Inputs|Scope)[^*\n]{0,35}:?\*\*", blk, re.I))
+        has_assump = bool(re.search(r"\*\*(?:Aplicabilidade|Premissas|Hip[óo]teses|Applicability|Assumptions|Preconditions)[^*\n]{0,35}:?\*\*", blk, re.I))
+        has_pred = bool(re.search(r"\*\*(?:Estrat[ée]gia|Previs[ãa]o|Expectativa|Prediction|Expectation|Strategy)[^*\n]{0,35}:?\*\*", blk, re.I))
+        has_verif = bool(re.search(r"\*\*(?:Verifica[cç][ãa]o|Checagem|Sanity|Verification|Cross-?check)[^*\n]{0,35}:?\*\*", blk, re.I))
+        has_pert = bool(re.search(r"\*\*(?:Perturba[cç][ãa]o|Sensibilidade|Falseador|Perturbation|Sensitivity|Falsifier)[^*\n]{0,35}:?\*\*", blk, re.I))
+        missing = []
+        if not has_scope:
+            missing.append("Scenario/Inputs")
+        if not has_assump:
+            missing.append("Assumptions/Applicability")
+        if not has_pred:
+            missing.append("Qualitative Expectation")
+        if not has_verif:
+            missing.append("Verification")
+        if not has_pert:
+            missing.append("Sensitivity/Perturbation")
+        if len(missing) >= 2:
+            errs.append((start, f"worked-case [!example] missing movements: {', '.join(missing)}"))
+    return errs
+
+
 def split_sentences(line):
     s = re.sub(r"`[^`]*`", "x", line.strip())
     parts = SENT_SPLIT.split(s)
@@ -226,10 +387,10 @@ def sentences(lines):
                 yield i, n
 
 
-def check(path, lang):
+def check(path, lang, require_worked_case=False):
     text = open(path, encoding="utf-8").read()
     errors, warnings = [], []
-    lines, mermaid_blocks = parse_body_and_mermaid(text)
+    lines, mermaid_blocks, raw_body = parse_body_and_mermaid(text)
 
     titles = [i for i, ln in lines if ln.startswith("# ")]
     if not titles:
@@ -247,6 +408,7 @@ def check(path, lang):
             )
         )
 
+    backtick_curr_count = 0
     for i, ln in lines:
         for pat, name in PROCESS:
             if pat.search(ln):
@@ -272,10 +434,13 @@ def check(path, lang):
             errors.append((i, "redundant callout prefix (e.g. '[!example] Exemplo:'): write descriptive title only"))
         if COLLAPSED_CALLOUT.match(ln):
             errors.append((i, "collapsed callout ('[!type]-'): keep callouts expanded"))
+        if SINGLE_LINE_DISPLAY.match(ln):
+            errors.append((i, "single-line $$...$$ display math: put $$ on its own opening/closing lines"))
 
+        backtick_curr_count += len(BACKTICK_CURRENCY.findall(ln))
         no_code = re.sub(r"`[^`]*`", "", ln)
         if RAW_CURRENCY.search(no_code):
-            errors.append((i, "raw currency '$' (R$/US$) collides with LaTeX math: use BRL/USD or R\\$/US\\$ or &#36;"))
+            errors.append((i, "raw currency '$' (R$/US$) collides with LaTeX math: use BRL/USD or escaped R\\$/US\\$"))
         no_disp = no_code.replace("$$", "")
         if no_disp.count("$") % 2 == 1:
             errors.append((i, "unbalanced inline '$' math delimiter on line"))
@@ -285,7 +450,15 @@ def check(path, lang):
         if m_nl:
             errors.append((i, f"numbered LaTeX environment \\begin{{{m_nl.group(1)}}}: use starred {m_nl.group(1)}*"))
 
+    if backtick_curr_count > 5:
+        errors.append((0, f"backtick currency spam ({backtick_curr_count} occurrences like `R$ 200`): write plain BRL/USD or R\\$/US\\$"))
+
     errors.extend(check_mermaid_blocks(mermaid_blocks))
+    errors.extend(check_align_blocks(lines))
+    t_errs, t_warns = check_tables_and_sections(lines)
+    errors.extend(t_errs)
+    warnings.extend(t_warns)
+    errors.extend(check_callouts_and_worked_cases(raw_body, require_worked_case=require_worked_case))
 
     for i, ln in lines:
         s = ln.strip()
@@ -295,9 +468,19 @@ def check(path, lang):
         if words > PARA_MAX_WORDS:
             errors.append((i, f"paragraph of {words} words: split it (limit {PARA_MAX_WORDS})"))
 
+    warn_sent_hits = []
     for i, n in sentences(lines):
-        if n > SENT_WARN_WORDS:
+        if n > SENT_HARD_WORDS:
+            errors.append((i, f"run-on sentence of {n} words (hard limit {SENT_HARD_WORDS}): split at connective"))
+        elif n > SENT_WARN_WORDS:
+            warn_sent_hits.append((i, n))
             warnings.append((i, f"sentence of {n} words (warn above {SENT_WARN_WORDS})"))
+    if len(warn_sent_hits) > MAX_WARN_SENTS:
+        lines_preview = ", ".join(f"L{ln}({w}w)" for ln, w in warn_sent_hits[:8])
+        errors.append((
+            0,
+            f"too many long sentences ({len(warn_sent_hits)} sentences > {SENT_WARN_WORDS}w, max {MAX_WARN_SENTS}): split {lines_preview}",
+        ))
 
     bullets = sum(1 for _, ln in lines if BULLET.match(ln))
     prose_words = sum(len(ln.split()) for _, ln in lines)
@@ -313,21 +496,24 @@ def check(path, lang):
     print(f"== {path} ==")
     for i, msg in sorted(errors):
         print(f"ERROR line {i}: {msg}")
-    for i, msg in sorted(warnings)[:25]:
+    for i, msg in sorted(warnings)[:20]:
         print(f"WARN line {i}: {msg}")
-    if len(warnings) > 25:
-        print(f"WARN ... ({len(warnings) - 25} more warnings omitted)")
+    if len(warnings) > 20:
+        print(f"WARN ... ({len(warnings) - 20} more warnings omitted)")
     print(f"-- {len(errors)} errors, {len(warnings)} warnings, {prose_words} prose words --")
     return 1 if errors else 0
 
 
 def main(argv):
     lang = "en"
+    require_worked_case = False
     args = []
     it = iter(argv[1:])
     for a in it:
         if a == "--lang":
             lang = next(it, "")
+        elif a == "--require-worked-case":
+            require_worked_case = True
         elif a == "--report":
             continue
         elif a in ("-h", "--help"):
@@ -338,7 +524,7 @@ def main(argv):
     if len(args) != 1 or lang not in LABELS:
         print(__doc__)
         return 2
-    return check(args[0], lang)
+    return check(args[0], lang, require_worked_case=require_worked_case)
 
 
 if __name__ == "__main__":

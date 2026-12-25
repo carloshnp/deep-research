@@ -246,9 +246,10 @@ def main(argv: list[str] | None = None) -> int:
         errors.append(f"[ledger] missing ledger file: {ledger_path}")
 
     # 6. Report style gate (error-first with -> FIX IN routing!)
+    need_wc = args.mode in ("comparative", "causal", "mlr") and args.tier in ("standard", "deep")
     buf_style = io.StringIO()
     with redirect_stdout(buf_style):
-        rc_style = CRS.check(str(report_path), args.lang)
+        rc_style = CRS.check(str(report_path), args.lang, require_worked_case=need_wc)
     style_lines = buf_style.getvalue().splitlines()
     for ln in style_lines:
         if ln.startswith("ERROR line "):

@@ -441,7 +441,13 @@ class TestSkillIntegrity(unittest.TestCase):
             rep = root / "outputs/demo.md"
             rep.write_text(
                 "# Demo Report\n\nAll verification checks ran in [2026] on array a[0].\n\n"
-                "## 1. Finding\n\nAlpha confirms the gain [1]. Confidence is high.\n",
+                "## 1. Finding\n\nAlpha confirms the gain [1]. Confidence is high.\n\n"
+                "> [!example] Alpha Sizing Walkthrough\n"
+                "> **Scenario and Inputs:** 24 GB GPU running 4x32k context [1].\n>\n"
+                "> **Assumptions and Applicability:** FP16 KV baseline, GQA 8 heads.\n>\n"
+                "> **Qualitative Expectation:** Q4 KV should fit comfortably under 22.5 GB.\n>\n"
+                "> **Verification:** Matches published benchmark within 2%.\n>\n"
+                "> **Sensitivity and Perturbation:** Doubling concurrency to 8x32k pushes Q4 KV to 13.8 GB.\n",
                 encoding="utf-8",
             )
             prov = root / "outputs/demo.provenance.md"
