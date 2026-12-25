@@ -80,9 +80,9 @@
 - **Disciplined Callouts (always expanded, zero stacked back-to-back callouts without prose between them, zero duplicate prefixes like `[!example] Exemplo:`, zero bold titles):**
   - `> [!summary]` (1 BLUF at top, optional 1 closing synthesis).
   - `> [!example]` (1 to 3 concrete worked cases following the 6 movements below).
-  - `> [!warning]` (concise 2 to 4 line operational trap, hard limit, or concrete falsifier).
+  - `> [!warning]` (`>= 1` required: concise 2 to 4 line operational trap, hard deadline/limit, or concrete falsifier).
   - `> [!note]` (concise 2 to 4 line term/method recap right before first use, only when needed).
-- **Structured Worked Cases (`> [!example]`, 6 Mandatory Movements, 250 to 500 words):** Every substantive `worked_case` promised in `plans/sections.md` MUST appear as a full 6-movement `> [!example]` block (never compress a planned worked case into a 1-paragraph snippet), and any character/string count MUST match the exact printed string shown inside the box.
+- **Structured Worked Cases (`> [!example]`, 6 Mandatory Movements, 250 to 500 words):** Every substantive `worked_case` promised in `plans/sections.md` MUST appear as its own standalone 6-movement `> [!example]` block (one case per box, never pack 3 sub-cases into one callout or compress into a 1-paragraph snippet), and any character/string count MUST match the exact printed string shown inside the box.
   ```markdown
   > [!example] Descriptive Title (no "Example:"/"Exemplo:" prefix)
   > **Scenario and Inputs:** (PT: **Cenário e dados:**) Self-contained dated inputs, units, exact strings/parameters, and target question [n].
@@ -97,8 +97,8 @@
   >
   > **Sensitivity and Perturbation:** (PT: **Perturbação e sensibilidade:**) 2 to 4 crisp bullet points (`> - `) varying one load-bearing parameter at a time (never a 130-word wall!) showing the exact threshold that confirms or flips the verdict.
   ```
-- **Table-vs-Prose Separation (NEVER pack `>= 14` numeric values, Key Assumptions, venue/fee comparisons, or `>= 4`-study cohorts into a single prose paragraph; `>= 18` numbers in one paragraph is a hard gate error!):**
-  - Put multi-item comparisons (fees, RPMs, benchmarks, cohorts, Key Assumptions, options, contradictions) into clean Markdown tables (or compact bullets) with: (1) standalone bold `**Descriptive Table Title**` + blank line above, (2) an **operational/decision interpretation column**, (3) compact `*Note: ...*` / `*Nota: ...*` caption below (units, date, and plain unbackticked basis stated once for the table), and (4) prose below interpreting **2 to 3 contrasting archetypes** instead of reciting every row.
+- **Table-vs-Prose Separation (NEVER pack `>= 15` numeric values in one paragraph or 3 consecutive numeric-heavy paragraphs: hard gate error!):**
+  - Keep **one clean schema per table** (never merge two unrelated datasets with slash-combined column headers) and put multi-item comparisons (fees, RPMs, benchmarks, cohorts, Key Assumptions, options, contradictions) into clean Markdown tables (or compact bullets) with: (1) standalone bold `**Descriptive Table Title**` + blank line above, (2) an **operational/decision interpretation column**, (3) compact `*Note: ...*` / `*Nota: ...*` caption below (units, date, and plain unbackticked basis stated once for the table), and (4) prose below interpreting **2 to 3 contrasting archetypes** instead of reciting every row.
 - **Heading Hierarchy & Paragraph Rhythm:**
   - **Never skip heading levels or create redundant single-child wrappers:** use `##` directly under `#` (never `# -> ####`!), `###` under `##`, and `####` only under `###`. Never create a redundant single `### X.1` wrapper directly under `## X.` with zero sibling `### X.2`: either put prose under `## X.` and split sections `> 800w` with **2+ thematic `###` subheadings**, or split `## X.` into 2+ sibling `###` subsections (using `####` inside any `###` `> 800w`; hard fail `> 850w` without subheadings).
   - Keep each analytical section crisp (**3 to 4 paragraphs of 60 to 95 words** + 1 compact table or worked case = **750 to 1,050 words max**; hard paragraph cap `180w`) and sentences punchy (**15 to 28 words**; hard fail `> 55w`; hard fail if `> 12` sentences exceed `40w`). Aim for `<= 8` sentences over `35w` on Pass 1 so zero style retries are needed.

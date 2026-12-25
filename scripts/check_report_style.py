@@ -374,12 +374,15 @@ def check_callouts_and_worked_cases(raw_body_lines, require_worked_case=False):
     for prev_b, cur_b in zip(blocks, blocks[1:]):
         between = raw_body_lines[prev_b[1] : cur_b[0] - 1]
         if not any(b.strip() for b in between):
-            errs.append((cur_b[0], f"stacked callout [!.{cur_b[2]}] directly after [!{prev_b[2]}]: add linking prose between callouts"))
+            errs.append((cur_b[0], f"stacked callout [!{cur_b[2]}] directly after [!{prev_b[2]}]: add linking prose between callouts"))
 
-    # Check worked-case anatomy on every > [!example]
+    # Check worked-case anatomy on every > [!example] + >=1 [!warning] in analytical modes
     ex_blocks = [b for b in blocks if b[2] == "example"]
+    warn_blocks = [b for b in blocks if b[2] == "warning"]
     if require_worked_case and not ex_blocks:
         errs.append((0, "missing structured worked case (> [!example] block required for this mode/plan)"))
+    if require_worked_case and not warn_blocks and len(" ".join(raw_body_lines).split()) >= 1500:
+        errs.append((0, "missing operational warning callout (>= 1 concise > [!warning] highlighting a hard limit or falsifier required)"))
     for start, _, _, blk in ex_blocks:
         has_scope = bool(re.search(r"\*\*(?:Problema|Enunciado|Cen[áa]rio|Escopo|Dados|Problem|Scenario|Inputs|Scope)[^*\n]{0,35}:?\*\*", blk, re.I))
         has_assump = bool(re.search(r"\*\*(?:Aplicabilidade|Premissas|Hip[óo]teses|Applicability|Assumptions|Preconditions)[^*\n]{0,35}:?\*\*", blk, re.I))
@@ -508,19 +511,30 @@ def check(path, lang, require_worked_case=False):
     errors.extend(check_callouts_and_worked_cases(raw_body, require_worked_case=require_worked_case))
 
     num_tok_re = re.compile(r"\b\d+(?:[.,]\d+)?%?(?:x|k|M|B)?\b")
+    consec_num_run = []
     for i, ln in lines:
         s = ln.strip()
-        if not s or s.startswith(("#", "|", "<", "!", ">", "$$")) or BULLET.match(ln):
+        if not s:
+            continue
+        if s.startswith(("#", "|", "<", "!", ">", "$$")) or BULLET.match(ln):
+            consec_num_run = []
             continue
         words = len(s.split())
         if words > PARA_MAX_WORDS:
             errors.append((i, f"paragraph of {words} words: split it (limit {PARA_MAX_WORDS})"))
         clean_num = re.sub(r"\b(?:19|20)\d{2}\b", "", re.sub(r"\[\d+\]", "", s))
         n_nums = len(num_tok_re.findall(clean_num))
-        if n_nums >= 18:
+        if n_nums >= 15:
             errors.append((i, f"numeric-tuple prose wall ({n_nums} numbers in one paragraph): move into a compact Markdown table or bullet list"))
-        elif n_nums >= 14:
+        elif n_nums >= 12:
             warnings.append((i, f"dense numeric paragraph ({n_nums} numbers): consider a compact table or bullet list"))
+        if n_nums >= 9:
+            consec_num_run.append((i, n_nums))
+            if len(consec_num_run) == 3:
+                tot_n = sum(x[1] for x in consec_num_run)
+                errors.append((consec_num_run[0][0], f"3 consecutive numeric-heavy prose paragraphs ({tot_n} numbers across L{consec_num_run[0][0]}-L{i}): consolidate into a Markdown table"))
+        else:
+            consec_num_run = []
 
     warn_sent_hits = []
     for i, n in sentences(lines):
