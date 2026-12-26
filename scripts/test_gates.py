@@ -495,6 +495,11 @@ class TestSkillIntegrity(unittest.TestCase):
         body = "## 1. A\n\n| Col1 | Col2 |\n|:---|:---|\n| 10 | 20 |\n\n## Suggested PDFs/articles\n\n- Extra title\n"
         self.assertEqual(bg._lexical_body_words(body), 6)
 
+        # 5b. Embedded verbatim quote counter catches plain, italicized, and parenthetical attributions
+        q_sample = 'Plain "quoted evidence string here" [1], italic *"another quoted claim here"* (B3, [2]).\n'
+        q_hits = re.findall(r'["\u201c][^"\u201d\n]{15,280}["\u201d][^"\u201c\u201d.\n]{0,30}\[\d+\]', q_sample)
+        self.assertEqual(len(q_hits), 2)
+
         # 6. Deep --section fast-gate pass & fail
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)

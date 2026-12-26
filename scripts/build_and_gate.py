@@ -457,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     prose_no_fence = re.sub(r"```.*?```", "", prose_body, flags=re.S)
     actual_body_words = _lexical_body_words(prose_body)
     prose_quotes_count = len(
-        re.findall(r'["\u201c][^"\u201d\n]{15,280}["\u201d][*_)\u00bb.,;:\s]{0,6}\[\d+\]', prose_no_fence)
+        re.findall(r'["\u201c][^"\u201d\n]{15,280}["\u201d][^"\u201c\u201d.\n]{0,30}\[\d+\]', prose_no_fence)
     )
     planned_words = 0
     for pp in plan_paths:
