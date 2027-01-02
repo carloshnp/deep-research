@@ -8,7 +8,8 @@ End-to-end 5-phase methodology for source-heavy investigations at three depths (
 <run-root>/
   protocol.md                                  Phase 0: Research Protocol (approved before heavy search)
   research/
-    _common.md                                 Phase 0/1: shared environment facts for parallel workers
+    _common.md                                 Phase 0/1: shared environment facts and save_downloads policy
+    downloads/<thread>/                        optional raw fetched files (default on in Scout; opt-in in Standard/Deep)
     T<n>-<angle>.md                            Phase 1: source packs with read-status and verbatim excerpts
     synthesis-matrix.md                        Phase 2: WoE appraisal, independence clusters, Concept/ACH matrix, CERQual
   plans/
@@ -43,7 +44,7 @@ The same SALSA epistemology governs all three tiers. Depth scales execution shap
 | Dimension | `Scout` (lightweight) | `Standard` (mandatory, compact) | `Deep` (mandatory, full) |
 |:---|:---|:---|:---|
 | **Use for** | Single fact, narrow question, quick verification, "what is X" | Comparisons, surveys, decision briefs, multi-facet questions | Publication-grade, architecture-grade, or high-stakes investigations |
-| **Phase 0: Protocol** | Inline mini-protocol (3 to 5 lines in notes: question, mode, disconfirming angle) | `protocol.md` + channel/host probes + user approval (with scope forks) | Full `protocol.md` + probes + schedule/envelope check + user approval |
+| **Phase 0: Protocol** | Inline mini-protocol (3 to 5 lines in notes: question, mode, disconfirming angle, `save_downloads: yes` by default) | `protocol.md` + channel/host probes + user approval (scope forks + save-downloads question) | Full `protocol.md` + probes + schedule/envelope check + user approval (scope forks + save-downloads question) |
 | **Phase 1: Search** | Lead only; >= 3 distinct angles including >= 1 disconfirming angle + SIFT | 2 to 4 parallel perspective workers + explicit disconfirming pass + 1 snowballing hop | Iterative waves until evidential saturation; backward + forward snowballing; full MLR coverage |
 | **Phase 2: Appraisal & Synthesis** | Inline checks inside brief (source independence, quick WoE sanity check) | `research/synthesis-matrix.md` (WoE A/B/C, independence clustering, Concept/ACH matrix, CERQual) | Full `research/synthesis-matrix.md` + KAC (assumptions/falsifiers) + coverage map |
 | **Phase 3: Plan & Draft** | Single brief using `templates/template-scout-brief.md` (mini-Toulmin structure) | Frozen `plans/sections.md` (`check_plan.py --tier standard`), lead synthesizes & drafts | Frozen `plans/<id>.md` per section (`check_plan.py --tier deep`), subsection writers + mechanical assembly |
@@ -58,13 +59,13 @@ Never inflate a `Scout` run with subagents unless the user asks for comprehensiv
 2. Run lightweight probes: check which retrieval channels work in the current environment, and (if sizing hardware or software runs) probe the local host read-only. Never run heavy scraping or full downloads before approval.
 3. Persist any user-attached documents verbatim into `research/attached/` with fetch provenance so downstream workers can read them directly.
 4. Write `protocol.md` (`templates/template-protocol.md`) naming the structured question, Research Mode, Depth Tier, inclusion/exclusion criteria, freshness window, initial perspectives/hypotheses, mandatory disconfirming angles, and scope forks.
-5. **Approval gate (`Standard` and `Deep`):** stop and present `protocol.md` plus at most 2 concrete scope forks (recommended option first) and wait for approval. On explicit "run the plan" or post-revision "yes"/"go", proceed immediately.
+5. **Approval gate (`Standard` and `Deep`):** stop and present `protocol.md` plus at most 2 concrete scope forks (recommended option first) and an explicit question on saving raw downloaded source files under `research/downloads/` (recommended: `no`, packs only; skip asking if already stated; default to `no` if approval arrives unanswered). Wait for approval. On explicit "run the plan" or post-revision "yes"/"go", proceed immediately. In `Scout`, do not ask and default to `save_downloads: yes` under `research/downloads/`.
 
 ### Phase 1: Multi-Perspective Search and Capture (S)
 1. Dispatch queries along distinct analytical perspectives (STORM) rather than repeating paraphrases of one query.
 2. Include at least one explicit **disconfirming pass** (failures, limitations, negative replications, counter-arguments).
 3. Apply **SIFT / lateral reading** on unfamiliar publishers before trusting claims; run backward and forward **snowballing** from seed sources (`Standard`: 1 hop; `Deep`: iterative to saturation).
-4. Record every source in a pack under `research/` with canonical URL, date, route, voice (`formal` / `grey-official` / `grey-independent` / `grey-practitioner`), read-status (`(read)`, `(URL verified, not read in full)`, `discovery-only`), and verbatim excerpts for load-bearing claims.
+4. Record every source in a pack under `research/` with canonical URL, date, route, voice (`formal` / `grey-official` / `grey-independent` / `grey-practitioner`), read-status (`(read)`, `(URL verified, not read in full)`, `discovery-only`), and verbatim excerpts for load-bearing claims. Persist raw downloaded files under `research/downloads/<thread>/` only when `save_downloads: yes` (opt-in in `Standard`/`Deep`, default in `Scout`); otherwise discard temp fetches outside `<run-root>` after writing each pack.
 5. Register packs in the citation ledger (`scripts/build_ledger_from_packs.py`) and measure real counts (`scripts/count_sources.py`).
 
 ### Phase 2: Appraisal and Synthesis Matrix (A + S)

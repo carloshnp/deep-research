@@ -16,13 +16,14 @@ When dispatching 3 or more workers, write observed Phase 0 environment facts onc
 - Today's date and the active freshness window.
 - Which retrieval channels work and which are unavailable/rate-limited in this session.
 - Path to any persisted user-attached source files under `research/attached/`.
+- `save_downloads` policy from `protocol.md`: `yes` (save raw fetched files under disjoint `research/downloads/<thread>/` subdirectories, never under `outputs/.drafts/fetched/`) or `no` (do not save raw downloads inside `<run-root>/research/` or `outputs/.drafts/fetched/`; stage any long file in an OS temp dir outside `<run-root>` and delete it after extracting pack excerpts).
 - Mandatory output contract: exact table columns, voice tags, read-status labels, and the rule to state "what I could not find" plainly rather than inventing or padding.
 
 Each URL passed inside a brief must come from an observed index or fetched link, never guessed from a feature name.
 
 ## 3. Standard Execution Shape
 
-1. **Research batch (Phase 1):** write per-perspective briefs (`T1` to `T4`, including at least one explicit disconfirming angle) to disk and launch them in parallel. While they run, the lead inspects the single most load-bearing primary source firsthand and records verified baseline facts in `outputs/.drafts/<slug>-research-direct.md`.
+1. **Research batch (Phase 1):** write per-perspective briefs (`T1` to `T4`, including at least one explicit disconfirming angle) to disk, repeat the `save_downloads` policy inline in every brief (assigning disjoint `research/downloads/<T-id>/` paths when `yes`), and launch them in parallel. While they run, the lead inspects the single most load-bearing primary source firsthand and records verified baseline facts in `outputs/.drafts/<slug>-research-direct.md`.
 2. **Parent-side spot-checks:** once packs land on disk, verify each file exists, check sample-size/table arithmetic, recompute one derived calculation, and run `scripts/count_sources.py` + `scripts/build_ledger_from_packs.py`.
 3. **Synthesis and drafting (Phases 2 and 3):** the lead builds `research/synthesis-matrix.md`, writes and gates `plans/sections.md` (`check_plan.py --tier standard`), and writes the synthesis directly.
 4. **Verification batch (Phase 4):** dispatch the **Factual Verifier** and **Adversarial Reviewer** in parallel (handing both the draft, packs, synthesis matrix, and any user basis file). Sequence them only if the reviewer depends on verifier fixes.
@@ -31,7 +32,7 @@ Each URL passed inside a brief must come from an observed index or fetched link,
 
 `Deep` runs in sequential waves where each wave drains and passes its gate before the next begins:
 
-1. **`source-pack` wave:** parallel perspective and snowballing workers until coverage/saturation.
+1. **`source-pack` wave:** parallel perspective and snowballing workers until coverage/saturation. Record `save_downloads` explicitly in `BRIEFING-<wave>.md` (`yes`: disjoint `research/downloads/<task>/` per worker; `no`: discard temp fetches outside `<run-root>` after writing each pack).
 2. **`synthesis-and-plan` phase (lead):** build `research/synthesis-matrix.md`, write `BRIEFING.md` (`templates/template-briefing.md`) and `plans/<id>.md` per section, and gate with `scripts/check_plan.py --tier deep`.
 3. **`write` wave:** one writer per section or subsection writing strictly to `outputs/sections/subsections/<id>.<n>-<slug>.md` from its frozen Analytic Section Card and `BRIEFING.md`.
 4. **`audit` wave:** parallel Factual Verifier and Adversarial Reviewer passes over section ranges (logging `FATAL`, `MAJOR`, `MINOR` findings).

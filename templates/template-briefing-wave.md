@@ -4,6 +4,7 @@
 
 - **Parent briefing:** `BRIEFING.md`
 - **Shared environment facts:** `research/_common.md`
+- **Save downloaded files:** <yes (disjoint research/downloads/<task>/) | no (packs only; discard temp files outside run root)>
 - **Wave type:** <source-pack | write | audit | fixer | build>
 - **Goal:** <one sentence stating what this wave produces and why>
 

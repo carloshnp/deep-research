@@ -34,7 +34,8 @@ Run root: <absolute path>
 
 ```text
 protocol.md                             Phase 0 approved protocol
-research/_common.md                     shared channel/environment facts
+research/_common.md                     shared channel/environment facts and save_downloads policy
+research/downloads/                     optional raw fetched files (if enabled in protocol.md; default on in Scout)
 research/T*.md                          Phase 1 source packs
 research/synthesis-matrix.md            Phase 2 WoE, independence, Concept/ACH matrix, CERQual
 plans/<section-id>.md                   Phase 3 frozen Analytic Section Cards

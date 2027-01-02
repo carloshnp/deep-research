@@ -10,6 +10,7 @@
 - **Research Mode:** <scoping | comparative | causal | mlr>
 - **Target Reader and Purpose:** <who reads this report and what decision or model it must support>
 - **Deadline vs. Build Envelope:** <fixed deadline if any; whether time or verification/validity binds scope>
+- **Save Downloaded Source Files:** <no (standard/deep recommended default: packs only, discard temp files) | yes (save under research/downloads/<thread>/) | yes (scout default)>
 
 ## 2. Scope, Inclusion, and Exclusion Criteria
 
@@ -52,4 +53,5 @@ Present at most two concrete forks that change downstream sections (recommended 
 1. <Fork 1 question> (Recommended: <option A>; Alternative: <option B>)
 2. <Fork 2 question, if any>
 
-- **Approval Status:** <pending | approved on YYYY-MM-DD with choices ...>
+- **Downloaded source files (`Standard`/`Deep` only; `Scout` defaults to `yes`):** Save raw downloaded files (PDFs, HTML/text extracts, API JSON, shallow clones) under `research/downloads/`? (Recommended: `no`, keep `research/T*.md` packs only and discard temp downloads; Alternative: `yes`, persist under `research/downloads/<thread>/`. User-attached files in `research/attached/` are always kept.)
+- **Approval Status:** <pending | approved on YYYY-MM-DD with choices ...; save_downloads: yes | no>

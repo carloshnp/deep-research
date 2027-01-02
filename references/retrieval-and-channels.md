@@ -1,6 +1,6 @@
 # Retrieval Strategy and Channel Playbook (Harness-Agnostic)
 
-Use the search, page-fetch, browser, and HTTP capabilities available in your runtime. Probe available channels once in Phase 0 before writing `protocol.md`, record which routes work or are blocked, and pass those observed limits to any parallel workers via `research/_common.md`.
+Use the search, page-fetch, browser, and HTTP capabilities available in your runtime. Probe available channels once in Phase 0 before writing `protocol.md`, record which routes work or are blocked, and pass those observed limits plus the `save_downloads` policy to any parallel workers via `research/_common.md`.
 
 ## 1. Capability Order
 
@@ -13,8 +13,8 @@ Prefer the highest-fidelity route that actually returns complete, readable prima
    - Markdown reader proxies (for example `https://r.jina.ai/<url>`) for readable articles.
    - Wayback Machine CDX API (`https://web.archive.org/cdx/search/cdx?url=<url>&output=json&limit=5`) for vanished or moved pages.
    - Lightweight HTML search endpoints (for example DuckDuckGo HTML) when API search is unavailable or rate-limited.
-   - Local shallow clone (`git clone --depth 1 <repo>`) when auditing a whole codebase, citing by commit hash, file path, and line range.
-   - Save long fetched documents to disk and read them in slices rather than re-fetching.
+   - Local shallow clone (`git clone --depth 1 <repo>`) when auditing a whole codebase, citing by commit hash, file path, and line range (clone under `research/downloads/<thread>/` when `save_downloads: yes`, or in an OS temp directory deleted after reading when `no`).
+   - For long fetched documents, read in slices rather than re-fetching: persist under `research/downloads/<thread>/` when `save_downloads: yes` (default in `Scout`), or stage in an OS temp directory outside `<run-root>` and delete after extracting excerpts when `no`.
 
 Never retry a CAPTCHA or hard bot wall more than twice; pivot to metadata APIs, open-access repositories, or alternative primary sources, and record the blocked source honestly.
 

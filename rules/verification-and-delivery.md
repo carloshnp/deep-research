@@ -7,7 +7,7 @@ Load this file after drafting is complete, before final delivery. Orchestration 
 Never let the drafting agent stand in as sole reviewer for `Standard` or `Deep`. Run two distinct roles (in parallel in `Standard`, or as audit waves in `Deep`), handing both the draft, source packs, synthesis matrix, and any user-supplied basis document:
 
 1. **Factual Verifier (Citation Precision, Recall, and Arithmetic):**
-   - Check **citation precision** (Liu et al. 2023): does the exact fetched source text actually support the specific molecular claim (with qualifiers intact, Gunjal and Durrett 2024), or does the sentence over-extrapolate?
+   - Check **citation precision** (Liu et al. 2023): does the exact fetched source text actually support the specific molecular claim (with qualifiers intact, Gunjal and Durrett 2024), or does the sentence over-extrapolate? When `protocol.md` sets `save_downloads: no`, raw files are intentionally absent from `research/downloads/`; audit against `research/T*.md` excerpts and re-fetch selectively if needed rather than flagging missing downloads as a defect.
    - Check **citation recall**: flag any load-bearing factual claim lacking a read source or explicit `[unverified]` marker.
    - Verify verbatim quotes, timestamps, software/model versions, and that cited studies reflect their final amended or pre-registered arm rather than a superseded pilot.
    - Recompute derived numbers, totals, ratios, and tables in Python; flag boundary cells inside error bars rather than presenting them as sharp cutoffs.
